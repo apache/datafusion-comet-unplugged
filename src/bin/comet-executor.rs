@@ -19,8 +19,9 @@ use ballista_executor::health::spawn_health_server;
 use clap::Parser;
 use comet_unplugged::{logging, spark_function_registry, spark_session_config};
 
+#[cfg(not(target_env = "msvc"))]
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[tokio::main]
 async fn main() -> ballista_core::error::Result<()> {
