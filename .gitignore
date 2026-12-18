@@ -1,0 +1,9 @@
+target
+spark-warehouse/
+__pycache__
+.venv
+venv
+.idea
+*.iml
+.vscode/
+.DS_Store

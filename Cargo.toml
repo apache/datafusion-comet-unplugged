@@ -25,7 +25,7 @@
 name = "comet-unplugged"
 version = "0.1.0"
 homepage = "https://datafusion.apache.org/comet"
-repository = "https://github.com/apache/datafusion-comet"
+repository = "https://github.com/apache/datafusion-comet-unplugged"
 authors = ["Apache DataFusion <dev@datafusion.apache.org>"]
 description = "Apache DataFusion Comet: Spark SQL on Apache DataFusion Ballista"
 license = "Apache-2.0"

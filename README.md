@@ -36,10 +36,7 @@ comet-unplugged when faster and cheaper execution matters more.
 
 ## Building
 
-comet-unplugged is a Cargo workspace of its own, and depends on no other Comet crate:
-
 ```shell
-cd native/comet-unplugged
 cargo build --release
 ```
 
