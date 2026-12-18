@@ -23,6 +23,12 @@ struct Args {
     #[arg(long)]
     scheduler: Option<String>,
 
+    /// Run queries in Ballista's pipelined execution mode (experimental), which streams batches
+    /// between stages instead of writing shuffle files. With `--scheduler`, the scheduler and its
+    /// executors must run with the `push-staged` scheduling policy.
+    #[arg(long)]
+    pipelined: bool,
+
     /// SQL statements to run. Can be given more than once.
     #[arg(short = 'c', long = "command")]
     commands: Vec<String>,
@@ -35,9 +41,13 @@ struct Args {
 #[tokio::main]
 async fn main() -> Result<()> {
     let args = Args::parse();
+    let mut config = comet_unplugged::spark_session_config();
+    if args.pipelined {
+        config = comet_unplugged::pipelined(config)?;
+    }
     let ctx = match &args.scheduler {
-        Some(url) => comet_unplugged::remote(url).await?,
-        None => comet_unplugged::standalone().await?,
+        Some(url) => comet_unplugged::remote_with_config(url, config).await?,
+        None => comet_unplugged::standalone_with_config(config).await?,
     };
 
     let mut scripts = args.commands;

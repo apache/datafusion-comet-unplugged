@@ -27,6 +27,12 @@ struct Args {
     #[arg(long)]
     scheduler: Option<String>,
 
+    /// Run the queries of new sessions in Ballista's pipelined execution mode (experimental),
+    /// which streams batches between stages instead of writing shuffle files. The scheduler and
+    /// its executors must run with the `push-staged` scheduling policy.
+    #[arg(long, requires = "scheduler")]
+    pipelined: bool,
+
     #[arg(long, default_value = "info")]
     log_level: String,
 }
@@ -42,7 +48,10 @@ async fn main() -> Result<(), Box<dyn std::error::Error>> {
         false,
     );
     let backend = match args.scheduler {
-        Some(url) => Backend::Ballista(url),
+        Some(url) => Backend::Ballista {
+            url,
+            pipelined: args.pipelined,
+        },
         None => Backend::Local,
     };
     log::info!("Spark Connect on {} with {backend:?}", args.bind);
