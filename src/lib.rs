@@ -27,6 +27,7 @@ use std::collections::HashMap;
 use std::sync::Arc;
 
 use ballista::prelude::SessionContextExt;
+use ballista_core::config::{ExecutionMode, BALLISTA_EXECUTION_MODE};
 use ballista_core::object_store::{session_config_with_s3_support, session_state_with_s3_support};
 use ballista_core::registry::BallistaFunctionRegistry;
 use datafusion::common::config::Dialect;
@@ -146,16 +147,42 @@ pub fn spark_function_registry() -> Result<BallistaFunctionRegistry> {
 /// `df://localhost:50050`. The scheduler and executors must be `comet-scheduler` and
 /// `comet-executor`, or set up with this crate's session config and state.
 pub async fn remote(url: &str) -> Result<SessionContext> {
-    let state = spark_session_state(spark_session_config())?;
+    remote_with_config(url, spark_session_config()).await
+}
+
+/// [`remote`], with `config` in place of [`spark_session_config`].
+pub async fn remote_with_config(url: &str, config: SessionConfig) -> Result<SessionContext> {
+    let state = spark_session_state(config)?;
     let ctx = SessionContext::remote_with_state(url, state).await?;
     with_spark_functions(ctx)
 }
 
 /// A session that runs Spark SQL on a scheduler and an executor in this process.
 pub async fn standalone() -> Result<SessionContext> {
-    let state = spark_session_state(spark_session_config())?;
+    standalone_with_config(spark_session_config()).await
+}
+
+/// [`standalone`], with `config` in place of [`spark_session_config`].
+///
+/// The scheduler in this process plans every job with `config`, so a setting changed with `SET`
+/// after this returns does not reach it. Settings such as [`pipelined`] must be in `config`.
+pub async fn standalone_with_config(config: SessionConfig) -> Result<SessionContext> {
+    let state = spark_session_state(config)?;
     let ctx = SessionContext::standalone_with_state(state).await?;
     with_spark_functions(ctx)
+}
+
+/// `config` with Ballista's pipelined execution mode (experimental), which starts every task of
+/// a job at once and streams batches between stages instead of writing shuffle files. A failed
+/// task fails the job. A `comet-scheduler` and its executors run pipelined jobs only when started
+/// with `--scheduler-policy push-staged` and `--task-scheduling-policy push-staged`;
+/// [`standalone_with_config`] starts its own that way.
+pub fn pipelined(mut config: SessionConfig) -> Result<SessionConfig> {
+    config.options_mut().set(
+        BALLISTA_EXECUTION_MODE,
+        &ExecutionMode::Pipelined.to_string(),
+    )?;
+    Ok(config)
 }
 
 /// Ballista 56 replaces the functions of the state given to `remote_with_state` and

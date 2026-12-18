@@ -80,3 +80,55 @@ async fn executors_run_spark_functions() {
         .join("\n")
     );
 }
+
+#[tokio::test]
+async fn pipelined_execution_runs_multi_stage_queries() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    SessionContext::new()
+        .sql(&format!(
+            "COPY (SELECT value % 3 AS k, value AS v FROM range(1000)) TO '{}' STORED AS PARQUET",
+            path.display()
+        ))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+
+    let config = comet_unplugged::pipelined(comet_unplugged::spark_session_config()).unwrap();
+    let ctx = comet_unplugged::standalone_with_config(config)
+        .await
+        .unwrap();
+    ctx.sql(&format!(
+        "CREATE EXTERNAL TABLE t STORED AS PARQUET LOCATION '{}'",
+        path.display()
+    ))
+    .await
+    .unwrap()
+    .collect()
+    .await
+    .unwrap();
+
+    // The GROUP BY and ORDER BY make three stages, whose batches stream from one to the next.
+    let batches = ctx
+        .sql("SELECT k, count(*) AS n, sum(v) AS s FROM t GROUP BY k ORDER BY k")
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+---+-----+--------+",
+            "| k | n   | s      |",
+            "+---+-----+--------+",
+            "| 0 | 334 | 166833 |",
+            "| 1 | 333 | 166167 |",
+            "| 2 | 333 | 166500 |",
+            "+---+-----+--------+",
+        ]
+        .join("\n")
+    );
+}

@@ -45,8 +45,9 @@ const SPARK_VERSION: &str = "4.1.1";
 /// Where sessions run their queries.
 #[derive(Clone, Debug)]
 pub enum Backend {
-    /// A `comet-scheduler`, such as `df://localhost:50050`.
-    Ballista(String),
+    /// A `comet-scheduler`, such as `df://localhost:50050`, with sessions in Ballista's pipelined
+    /// execution mode when `pipelined` is set.
+    Ballista { url: String, pipelined: bool },
     /// DataFusion in this process, without Ballista.
     Local,
 }
@@ -93,7 +94,15 @@ impl SparkConnectServer {
             return Ok(Arc::clone(s));
         }
         let ctx = match &self.backend {
-            Backend::Ballista(url) => crate::remote(url).await.map_err(to_status)?,
+            Backend::Ballista { url, pipelined } => {
+                let mut config = crate::spark_session_config();
+                if *pipelined {
+                    config = crate::pipelined(config).map_err(to_status)?;
+                }
+                crate::remote_with_config(url, config)
+                    .await
+                    .map_err(to_status)?
+            }
             Backend::Local => SessionContext::new_with_state(
                 crate::spark_session_state(crate::spark_session_config()).map_err(to_status)?,
             ),
