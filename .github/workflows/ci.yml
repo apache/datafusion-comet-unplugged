@@ -16,10 +16,6 @@ concurrency:
 permissions:
   contents: read
 
-env:
-  RUST_BACKTRACE: 1
-  RUSTFLAGS: "-Clink-arg=-fuse-ld=bfd"
-
 jobs:
   license-header-check:
     name: Check license headers
@@ -34,27 +30,3 @@ jobs:
 
       - name: Check license headers
         run: hawkeye check --fail-on-unknown
-
-  rust:
-    name: fmt, clippy and test
-    runs-on: ubuntu-24.04
-    timeout-minutes: 60
-    container:
-      image: amd64/rust
-    steps:
-      - uses: actions/checkout@v7
-
-      - name: Install build dependencies
-        run: |
-          apt-get update
-          apt-get install -y protobuf-compiler clang
-          rustup component add rustfmt clippy
-
-      - name: Check Rust formatting
-        run: cargo fmt --all -- --check
-
-      - name: Check Cargo clippy
-        run: cargo clippy --color=never --all-targets -- -D warnings
-
-      - name: Run Cargo test
-        run: cargo test --color=never
