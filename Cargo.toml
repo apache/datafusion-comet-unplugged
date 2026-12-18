@@ -31,7 +31,6 @@ datafusion = "56.0.0"
 # `sql` plans SQL `/` as Spark's division
 datafusion-spark = { version = "56.1.0", features = ["core", "sql"] }
 log = "0.4"
-mimalloc = { version = "0.1", default-features = false }
 prost = "0.14"
 prost-types = "0.14"
 serde_json = "1"
@@ -42,6 +41,11 @@ tonic-prost = "0.14"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
+
+# The allocator of comet-executor and comet-connect, at the version the Comet Spark plugin uses, so
+# that the memory use of the two can be compared. It does not build with MSVC.
+[target.'cfg(not(target_env = "msvc"))'.dependencies]
+tikv-jemallocator = "0.6.1"
 
 [build-dependencies]
 tonic-prost-build = "0.14"

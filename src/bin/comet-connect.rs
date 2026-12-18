@@ -12,8 +12,9 @@ use clap::Parser;
 use comet_unplugged::connect::{Backend, SparkConnectServer};
 use comet_unplugged::logging;
 
+#[cfg(not(target_env = "msvc"))]
 #[global_allocator]
-static GLOBAL: mimalloc::MiMalloc = mimalloc::MiMalloc;
+static GLOBAL: tikv_jemallocator::Jemalloc = tikv_jemallocator::Jemalloc;
 
 #[derive(Parser)]
 #[command(version, about)]
