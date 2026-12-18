@@ -4,22 +4,58 @@ SPDX-FileCopyrightText: See the NOTICE file distributed with this work for addit
 SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 -->
 
-# comet-unplugged
+# Comet Unplugged
 
-comet-unplugged runs Spark SQL on [Apache DataFusion Ballista], without Spark or a JVM. It is Ballista's
-scheduler and executor with a Spark SQL session: the Spark SQL dialect, the Spark functions of
-[datafusion-spark] in place of DataFusion's functions of the same names, and Spark 4's defaults for
-null ordering and ANSI mode.
+> [!WARNING]
+> Comet Unplugged is a research project. It is not intended for production use, makes no
+> compatibility guarantees, and may change or be abandoned at any time. To accelerate Spark
+> workloads in production, use the [Apache DataFusion Comet] Spark plugin.
 
-It is experimental, and it is Comet unplugged from Spark: not the Comet Spark plugin. The plugin runs inside Spark and keeps Spark's
-results. comet-unplugged only approximates Spark's semantics, as far as datafusion-spark and DataFusion
-implement them, and gives no compatibility guarantee. In exchange, an executor is one process with
-one memory pool, where an executor running Spark with Comet needs JVM heap, off-heap memory for
-Comet and Spark's memory overhead. Choose the plugin when results must match Spark, and
-comet-unplugged when faster and cheaper execution matters more.
+Comet Unplugged runs Spark SQL on [Apache DataFusion Ballista], with no Spark and no JVM. It is
+Ballista's scheduler and executor, set up to behave like Spark:
 
+- It parses SQL with the Spark SQL dialect.
+- It uses the Spark-compatible functions of [datafusion-spark] instead of DataFusion's functions
+  of the same names.
+- It defaults to Spark 4's null ordering and ANSI mode.
+- It serves the [Spark Connect] protocol, so PySpark and other Spark Connect clients can use it.
+
+## Why
+
+The Comet plugin speeds up Spark by running parts of a query natively, inside Spark. It keeps
+Spark's results, and when it can't run part of a query natively, Spark runs it instead. The cost
+is that every executor still runs a JVM, and its memory is split three ways: JVM heap, off-heap
+memory for Comet, and Spark's memory overhead. Each has to be sized and tuned on its own.
+
+Some workloads would give up some Spark compatibility for cheaper, simpler execution. Comet
+Unplugged is a way to find out how much of Spark SQL runs correctly on DataFusion and Ballista
+alone, and what that saves.
+
+Compared with the Comet plugin, the expected gains are:
+
+- **One process and one memory pool per executor**, with no JVM heap or off-heap split to tune.
+- **No JVM**, so no garbage collection pauses and no JVM startup or warm-up time.
+- **Native execution end to end**, with no conversions between Spark rows and Arrow batches, and
+  no data passed between the JVM and native code.
+- **A smaller deployment**: native binaries and no Spark installation.
+
+These are hypotheses that the project sets out to measure, not results yet.
+
+What it gives up:
+
+- **Compatibility.** Results match Spark only as far as datafusion-spark and DataFusion
+  implement Spark's behavior. A query Comet Unplugged can't run fails, because there is no Spark
+  to fall back to.
+- **The Spark ecosystem.** There is no Hive metastore or other catalog, no Python or Scala UDFs,
+  and no Spark data sources beyond Parquet, CSV and JSON files.
+
+Use the Comet plugin when results must match Spark, and consider Comet Unplugged when lower cost
+matters more and the workload fits what it supports.
+
+[Apache DataFusion Comet]: https://datafusion.apache.org/comet/
 [Apache DataFusion Ballista]: https://datafusion.apache.org/ballista/
 [datafusion-spark]: https://github.com/apache/datafusion-spark
+[Spark Connect]: https://spark.apache.org/docs/latest/spark-connect-overview.html
 
 ## Building
 
@@ -108,8 +144,6 @@ names, so `SELECT 1` is an `int` named `1`, but functions are resolved by name, 
 functions of datafusion-spark first, and types are coerced by DataFusion's rules, not Spark's.
 `rand` and `randn` with a seed repeat their values on every run, but not Spark's values, and
 `sample` keeps a different set of rows than Spark does for the same seed.
-
-[Spark Connect]: https://spark.apache.org/docs/latest/spark-connect-overview.html
 
 ## Differences from Spark
 
