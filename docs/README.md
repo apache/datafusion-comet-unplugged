@@ -12,8 +12,13 @@ Start with [CONTRIBUTING.md](../CONTRIBUTING.md) to build and test the project.
 
 What works, what does not, and where results differ from Spark's.
 
+- [Spark coverage](compatibility/README.md): a summary, and how it is measured
+- [Functions](compatibility/functions.md)
 - [Spark SQL](compatibility/sql.md)
+- [Types and casts](compatibility/types.md)
 - [Spark Connect](compatibility/spark-connect.md)
+
+The [roadmap](roadmap.md) says what comes next.
 
 ## User guide
 

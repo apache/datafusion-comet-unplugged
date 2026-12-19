@@ -4,6 +4,9 @@
 
 target
 spark-warehouse/
+# Written by tests/coverage/coverage.py
+tests/coverage/comet-answers.json
+tests/coverage/details.json
 __pycache__
 .venv
 venv

@@ -18,6 +18,8 @@ excludes = [
   "**/Cargo.lock",
   # Vendored from Apache Spark: keep Spark's header as it is upstream.
   "proto/spark/connect/*.proto",
+  # Written by tests/coverage/coverage.py. JSON has no comments.
+  "tests/coverage/*.json",
 ]
 
 [[rules]]
