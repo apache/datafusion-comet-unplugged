@@ -24,6 +24,13 @@ async fn query(ctx: &SessionContext, sql: &str) -> Result<String> {
     Ok(pretty_format_batches(&batches)?.to_string())
 }
 
+/// [`query`], with the dialect and rewrites of [`plan_sql`].
+async fn spark_query(ctx: &SessionContext, sql: impl AsRef<str>) -> Result<String> {
+    let plan = plan_sql(&ctx.state(), sql.as_ref()).await?;
+    let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
+    Ok(pretty_format_batches(&batches)?.to_string())
+}
+
 fn table(lines: &[&str]) -> String {
     lines.join("\n")
 }
@@ -335,16 +342,7 @@ async fn integer_overflow_follows_ansi_mode() {
              CAST(127 AS TINYINT) AS c)"
         )
     };
-    let run = |q: String| {
-        let ctx = ctx.clone();
-        async move {
-            let plan = plan_sql(&ctx.state(), &q).await?;
-            let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
-            Ok::<_, datafusion::error::DataFusionError>(
-                pretty_format_batches(&batches)?.to_string(),
-            )
-        }
-    };
+    let run = |q: String| spark_query(&ctx, q);
     for (e, message, _) in cases {
         let err = run(sql(e)).await.unwrap_err().to_string();
         assert!(err.contains("[ARITHMETIC_OVERFLOW]"), "{e}: {err}");
@@ -365,4 +363,46 @@ async fn integer_overflow_follows_ansi_mode() {
         let out = run(sql(e)).await.unwrap();
         assert!(out.contains(&format!("| {wrapped} ")), "{e}: {out}");
     }
+}
+
+#[tokio::test]
+async fn array_index_counts_from_zero() {
+    let ctx = context();
+    let from = "FROM (VALUES (array(10, 20), 1), (array(30), 0), (CAST(NULL AS ARRAY<INT>), 0), \
+                (array(40), CAST(NULL AS INT))) AS t(xs, i)";
+    assert_eq!(
+        spark_query(&ctx, format!("SELECT xs[i] AS x {from}"))
+            .await
+            .unwrap(),
+        table(&["+----+", "| x  |", "+----+", "| 20 |", "| 30 |", "|    |", "|    |", "+----+"])
+    );
+    for index in ["1", "-1"] {
+        let err = spark_query(&ctx, format!("SELECT array(1)[{index}]"))
+            .await
+            .unwrap_err()
+            .to_string();
+        let expected = format!("[INVALID_ARRAY_INDEX] The index {index} is out of bounds");
+        assert!(err.contains(&expected), "{err}");
+    }
+    let err = spark_query(&ctx, "SELECT array(1)[1.5]").await.unwrap_err();
+    assert!(err.to_string().contains("DATATYPE_MISMATCH"), "{err}");
+
+    ctx.sql("SET datafusion.execution.enable_ansi_mode = false")
+        .await
+        .unwrap();
+    assert_eq!(
+        spark_query(
+            &ctx,
+            "SELECT array(1)[1] AS a, array(1)[-1] AS b, array(1, 2)[0] AS c, map('k', 5)['k'] AS d"
+        )
+        .await
+        .unwrap(),
+        table(&[
+            "+---+---+---+---+",
+            "| a | b | c | d |",
+            "+---+---+---+---+",
+            "|   |   | 1 | 5 |",
+            "+---+---+---+---+",
+        ])
+    );
 }

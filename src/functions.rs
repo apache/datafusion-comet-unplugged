@@ -6,14 +6,20 @@
 
 use std::sync::Arc;
 
-use datafusion::arrow::array::{Array, Float64Array, NullArray};
+use datafusion::arrow::array::{
+    Array, ArrayRef, Float64Array, GenericListArray, Int64Array, NullArray, OffsetSizeTrait,
+    UInt64Builder,
+};
+use datafusion::arrow::compute;
 use datafusion::arrow::compute::kernels::numeric::{
     add, add_wrapping, mul, mul_wrapping, sub, sub_wrapping,
 };
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
 use datafusion::arrow::error::ArrowError;
-use datafusion::common::cast::as_boolean_array;
-use datafusion::common::{exec_err, DataFusionError, Result, ScalarValue};
+use datafusion::common::cast::{
+    as_boolean_array, as_int64_array, as_large_list_array, as_list_array,
+};
+use datafusion::common::{exec_err, plan_err, DataFusionError, Result, ScalarValue};
 use datafusion::logical_expr::{
     ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
     TypeSignature, Volatility,
@@ -31,7 +37,89 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         checked_arithmetic(Arithmetic::Add),
         checked_arithmetic(Arithmetic::Subtract),
         checked_arithmetic(Arithmetic::Multiply),
+        array_item(),
     ]
+}
+
+/// The function for `array[index]`.
+pub fn array_item() -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(ArrayItem::new()))
+}
+
+/// Spark's `array[index]`: the index counts from 0, and one out of bounds is an error in ANSI
+/// mode, and NULL without it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct ArrayItem {
+    signature: Signature,
+}
+
+impl ArrayItem {
+    fn new() -> Self {
+        Self {
+            signature: Signature::any(2, Volatility::Immutable),
+        }
+    }
+}
+
+impl ScalarUDFImpl for ArrayItem {
+    fn name(&self) -> &str {
+        "spark_array_item"
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        match &arg_types[0] {
+            DataType::List(item) | DataType::LargeList(item) => Ok(item.data_type().clone()),
+            other => plan_err!("{} takes an array, not {other}", self.name()),
+        }
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let ansi = args.config_options.execution.enable_ansi_mode;
+        let arrays = args.args[0].to_array(args.number_rows)?;
+        let indexes = args.args[1].to_array(args.number_rows)?;
+        let indexes = compute::cast(&indexes, &DataType::Int64)?;
+        let indexes = as_int64_array(&indexes)?;
+        let items = if let DataType::LargeList(_) = arrays.data_type() {
+            take_items(as_large_list_array(&arrays)?, indexes, ansi)?
+        } else {
+            take_items(as_list_array(&arrays)?, indexes, ansi)?
+        };
+        Ok(ColumnarValue::Array(items))
+    }
+}
+
+fn take_items<O: OffsetSizeTrait>(
+    arrays: &GenericListArray<O>,
+    indexes: &Int64Array,
+    ansi: bool,
+) -> Result<ArrayRef> {
+    let offsets = arrays.value_offsets();
+    let mut positions = UInt64Builder::with_capacity(arrays.len());
+    for row in 0..arrays.len() {
+        if arrays.is_null(row) || indexes.is_null(row) {
+            positions.append_null();
+            continue;
+        }
+        let start = offsets[row].as_usize();
+        let len = offsets[row + 1].as_usize() - start;
+        let index = indexes.value(row);
+        match usize::try_from(index) {
+            Ok(i) if i < len => positions.append_value((start + i) as u64),
+            _ if ansi => {
+                return exec_err!(
+                    "[INVALID_ARRAY_INDEX] The index {index} is out of bounds. The array has {len} \
+                     elements. Use the SQL function `get()` to tolerate accessing element at \
+                     invalid index and return NULL instead. SQLSTATE: 22003"
+                )
+            }
+            _ => positions.append_null(),
+        }
+    }
+    Ok(compute::take(arrays.values(), &positions.finish(), None)?)
 }
 
 /// Arithmetic that [`crate::planner`] plans with a function.

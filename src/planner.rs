@@ -5,17 +5,20 @@
 //! Plans the operators that datafusion-spark's planner leaves to DataFusion, where DataFusion's
 //! give another answer than Spark. SQL and Spark Connect both plan operators with it.
 //!
-//! datafusion-spark is to have these too (apache/datafusion-spark#126). Remove each one here when
+//! datafusion-spark is to have these too (apache/datafusion-spark#126 and
+//! apache/datafusion-spark#518). Remove each one here when
 //! this project uses a version that has it.
 
 use datafusion::arrow::datatypes::DataType;
-use datafusion::common::DFSchema;
+use datafusion::common::{plan_err, DFSchema};
 use datafusion::error::Result;
-use datafusion::logical_expr::planner::{ExprPlanner, PlannerResult, RawBinaryExpr};
-use datafusion::logical_expr::{cast, ExprSchemable};
+use datafusion::logical_expr::planner::{
+    ExprPlanner, PlannerResult, RawBinaryExpr, RawFieldAccessExpr,
+};
+use datafusion::logical_expr::{cast, ExprSchemable, GetFieldAccess};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
 
-use crate::functions::{checked_arithmetic, Arithmetic};
+use crate::functions::{array_item, checked_arithmetic, Arithmetic};
 
 #[derive(Debug, Default)]
 pub struct SparkOperatorPlanner;
@@ -47,6 +50,31 @@ impl ExprPlanner for SparkOperatorPlanner {
         };
         let args = vec![to_wider(expr.left, left), to_wider(expr.right, right)];
         Ok(PlannerResult::Planned(checked_arithmetic(op).call(args)))
+    }
+
+    /// `array[index]`, which DataFusion counts from 1, and from the end when it is negative.
+    fn plan_field_access(
+        &self,
+        access: RawFieldAccessExpr,
+        schema: &DFSchema,
+    ) -> Result<PlannerResult<RawFieldAccessExpr>> {
+        let GetFieldAccess::ListIndex { key } = &access.field_access else {
+            return Ok(PlannerResult::Original(access));
+        };
+        let array = match access.expr.get_type(schema)? {
+            DataType::List(_) | DataType::LargeList(_) => access.expr.clone(),
+            DataType::FixedSizeList(item, _) => cast(access.expr.clone(), DataType::List(item)),
+            _ => return Ok(PlannerResult::Original(access)),
+        };
+        let index_type = key.get_type(schema)?;
+        if !index_type.is_integer() && !index_type.is_null() {
+            return plan_err!(
+                "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] The index of an array must be an \
+                 integer, not {index_type}"
+            );
+        }
+        let args = vec![array, key.as_ref().clone()];
+        Ok(PlannerResult::Planned(array_item().call(args)))
     }
 }
 

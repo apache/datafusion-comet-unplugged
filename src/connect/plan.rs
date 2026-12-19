@@ -20,14 +20,13 @@ use datafusion::common::{Column, DFSchema, DFSchemaRef, JoinType, ScalarValue, T
 use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::SessionState;
 use datafusion::functions::core::expr_fn::{coalesce, get_field};
-use datafusion::functions_nested::expr_fn::array_element;
 use datafusion::logical_expr::expr::{
     AggregateFunction, AggregateFunctionParams, NullTreatment, ScalarFunction,
 };
-use datafusion::logical_expr::planner::{PlannerResult, RawBinaryExpr};
+use datafusion::logical_expr::planner::{PlannerResult, RawBinaryExpr, RawFieldAccessExpr};
 use datafusion::logical_expr::{
-    binary_expr, cast, lit, try_cast, Aggregate, Case, EmptyRelation, Expr, GroupingSet, Like,
-    LogicalPlan, LogicalPlanBuilder, Operator, SortExpr,
+    binary_expr, cast, lit, try_cast, Aggregate, Case, EmptyRelation, Expr, GetFieldAccess,
+    GroupingSet, Like, LogicalPlan, LogicalPlanBuilder, Operator, SortExpr,
 };
 use datafusion::prelude::{CsvReadOptions, JsonReadOptions, ParquetReadOptions, SessionContext};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
@@ -706,16 +705,14 @@ impl Planner {
             }
             ExprType::UnresolvedExtractValue(x) => {
                 let child = self.expr(required(&x.child, "extract child")?, schema)?;
-                let Some(ExprType::Literal(key)) =
-                    &required(&x.extraction, "extraction")?.expr_type
-                else {
-                    return not_impl("a non-literal extraction");
-                };
-                match literal(key)? {
-                    ScalarValue::Utf8(Some(field)) => Ok(get_field(child, field)),
-                    ScalarValue::Int32(Some(i)) => Ok(array_element(child, lit(i as i64 + 1))),
-                    other => not_impl(format!("extracting {other}")),
+                let key = required(&x.extraction, "extraction")?;
+                if let Some(ExprType::Literal(key)) = &key.expr_type {
+                    if let ScalarValue::Utf8(Some(field)) = literal(key)? {
+                        return Ok(get_field(child, field));
+                    }
                 }
+                let key = self.expr(key, schema)?;
+                self.subscript(child, key, schema)
             }
             ExprType::UnresolvedStar(_) => not_impl("* outside a select or count"),
             ExprType::Window(w) => self.window(w, schema),
@@ -1004,6 +1001,21 @@ impl Planner {
             }
         }
         Ok(binary_expr(raw.left, op, raw.right))
+    }
+
+    /// Plans `child[key]` the way the session plans it in SQL.
+    fn subscript(&self, child: Expr, key: Expr, schema: &DFSchema) -> Result<Expr> {
+        let mut raw = RawFieldAccessExpr {
+            expr: child,
+            field_access: GetFieldAccess::ListIndex { key: Box::new(key) },
+        };
+        for planner in self.state.expr_planners() {
+            match planner.plan_field_access(raw, schema)? {
+                PlannerResult::Planned(e) => return Ok(e),
+                PlannerResult::Original(r) => raw = r,
+            }
+        }
+        not_impl(format!("extracting from {}", raw.expr))
     }
 }
 
