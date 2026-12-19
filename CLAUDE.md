@@ -25,6 +25,12 @@ comments is written by hand.
 The commands are in CONTRIBUTING.md, under "Comparing with Spark". Build `comet-connect` first: the suite
 runs the binary in `target/debug`, and an old one gives the old statuses.
 
+## The copy of datafusion-spark-sql
+
+`crates/sql` is copied from a pull request to datafusion-spark. Prefer to change `src/`. When a change to
+the copy is needed, keep it small, test it in `crates/sql/tests`, and add it to the list in
+[crates/sql/VENDORED.md](crates/sql/VENDORED.md).
+
 ## After adding or fixing a function, or other SQL or DataFrame support
 
 1. Run the suite without `--update`. It lists what got better and what got worse. The function should be
@@ -42,7 +48,8 @@ runs the binary in `target/debug`, and an old one gives the old statuses.
 1. Run the suite on `main` first, so that the changes you see come from the new version.
 2. Update `Cargo.toml` and `Cargo.lock`, build, and run the suite, with Comet's SQL file tests.
 3. Look for what this project no longer needs: a function in `src/functions.rs`, an alias in `src/lib.rs` or
-   a rewrite in `src/rewrite.rs` that the new version has. Remove it, and check that the statuses stay.
+   a change in [crates/sql/VENDORED.md](crates/sql/VENDORED.md) that the new version has. Remove it, and
+   check that the statuses stay. Once datafusion-spark-sql is released, remove `crates/sql` itself.
 4. Treat each entry under "Worse" as a regression: fix it, or report it upstream and say so in the pull
    request.
 5. Run with `--update`. The versions in `docs/compatibility/README.md` come from `Cargo.lock`.

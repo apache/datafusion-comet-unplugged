@@ -19,10 +19,11 @@ use datafusion::arrow::error::ArrowError;
 use datafusion::common::cast::{
     as_boolean_array, as_int64_array, as_large_list_array, as_list_array,
 };
+use datafusion::common::types::{logical_float64, NativeType};
 use datafusion::common::{exec_err, plan_err, DataFusionError, Result, ScalarValue};
 use datafusion::logical_expr::{
-    ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
-    TypeSignature, Volatility,
+    Coercion, ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl,
+    Signature, TypeSignature, TypeSignatureClass, Volatility,
 };
 use datafusion::physical_expr_common::datum::apply;
 
@@ -34,6 +35,7 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         Arc::new(ScalarUDF::new_from_impl(AssertTrue::new())),
         Arc::new(ScalarUDF::new_from_impl(RaiseError::new())),
         Arc::new(ScalarUDF::new_from_impl(Base64::new())),
+        Arc::new(ScalarUDF::new_from_impl(Rint::new())),
         checked_arithmetic(Arithmetic::Add),
         checked_arithmetic(Arithmetic::Subtract),
         checked_arithmetic(Arithmetic::Multiply),
@@ -455,5 +457,51 @@ impl ScalarUDFImpl for Base64 {
         args.arg_fields
             .push(Arc::new(Field::new("method", DataType::Utf8, false)));
         self.encode.invoke_with_args(args)
+    }
+}
+
+/// datafusion-spark's `rint`, with its argument cast to a double. It takes a decimal, such as the
+/// literal `2.5`, but then fails on it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Rint {
+    spark: ScalarUDF,
+    signature: Signature,
+}
+
+impl Rint {
+    fn new() -> Self {
+        Self {
+            spark: datafusion_spark::function::math::rint().as_ref().clone(),
+            signature: Signature::coercible(
+                vec![Coercion::new_implicit(
+                    TypeSignatureClass::Native(logical_float64()),
+                    vec![TypeSignatureClass::Numeric],
+                    NativeType::Float64,
+                )],
+                Volatility::Immutable,
+            ),
+        }
+    }
+}
+
+impl ScalarUDFImpl for Rint {
+    fn name(&self) -> &str {
+        "rint"
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        self.spark.return_type(arg_types)
+    }
+
+    fn return_field_from_args(&self, args: ReturnFieldArgs<'_>) -> Result<FieldRef> {
+        self.spark.return_field_from_args(args)
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        self.spark.invoke_with_args(args)
     }
 }

@@ -27,6 +27,8 @@ target/release/comet-sql --scheduler df://localhost:50050 \
 Without `--scheduler`, `comet-sql` starts a scheduler and an executor in its own process.
 
 A Rust application gets the same session from `comet_unplugged::remote` or `comet_unplugged::standalone`.
+`comet_unplugged::sql::plan_sql` plans a statement as Spark SQL. `SessionContext::sql` uses DataFusion's
+planner.
 
 See also [pipelined execution](pipelined-execution.md), [Spark Connect](spark-connect.md) and the
 [differences from Spark](../compatibility/sql.md).

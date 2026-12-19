@@ -16,9 +16,9 @@ Measured with datafusion-spark 56.1.0, DataFusion 56.0.0 and Ballista 56.0.0, ag
 
 | | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Functions](functions.md) | 204 | 51 | 20 | 4 | 62 | 174 | 515 |
-| [SQL syntax](sql.md) | 38 |  | 1 | 1 | 32 | 3 | 75 |
-| [Types and casts](types.md) | 26 |  | 4 | 2 | 7 | 1 | 40 |
+| [Functions](functions.md) | 220 | 44 | 16 | 4 | 54 | 177 | 515 |
+| [SQL syntax](sql.md) | 54 |  | 1 | 1 | 16 | 3 | 75 |
+| [Types and casts](types.md) | 32 |  |  | 3 | 4 | 1 | 40 |
 | [Spark Connect](spark-connect.md) | 36 |  | 1 | 1 | 19 |  | 57 |
 
 ## Comet's SQL file tests
@@ -27,30 +27,30 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 
 | Tests | Pass | Total | |
 |---|---|---|---|
-| `expressions/aggregate` | 154 | 551 | 28% |
-| `expressions/array` | 333 | 1055 | 32% |
-| `expressions/bitwise` | 17 | 18 | 94% |
-| `expressions/cast` | 101 | 321 | 31% |
-| `expressions/conditional` | 96 | 214 | 45% |
+| `expressions/aggregate` | 161 | 551 | 29% |
+| `expressions/array` | 345 | 1055 | 33% |
+| `expressions/bitwise` | 18 | 18 | 100% |
+| `expressions/cast` | 139 | 321 | 43% |
+| `expressions/conditional` | 120 | 214 | 56% |
 | `expressions/csv` | 0 | 19 | 0% |
-| `expressions/datetime` | 123 | 766 | 16% |
-| `expressions/decimal` | 12 | 42 | 29% |
-| `expressions/hash` | 21 | 32 | 66% |
-| `expressions/json` | 7 | 11 | 64% |
-| `expressions/map` | 81 | 292 | 28% |
-| `expressions/math` | 166 | 309 | 54% |
-| `expressions/misc` | 17 | 103 | 17% |
-| `expressions/string` | 335 | 750 | 45% |
-| `expressions/struct` | 7 | 28 | 25% |
-| `expressions/url` | 98 | 115 | 85% |
+| `expressions/datetime` | 128 | 766 | 17% |
+| `expressions/decimal` | 24 | 42 | 57% |
+| `expressions/hash` | 26 | 32 | 81% |
+| `expressions/json` | 8 | 11 | 73% |
+| `expressions/map` | 84 | 292 | 29% |
+| `expressions/math` | 188 | 309 | 61% |
+| `expressions/misc` | 18 | 103 | 17% |
+| `expressions/string` | 368 | 750 | 49% |
+| `expressions/struct` | 9 | 28 | 32% |
+| `expressions/url` | 100 | 115 | 87% |
 | `expressions/window` | 24 | 24 | 100% |
 | `expressions/xml` | 0 | 4 | 0% |
 | `expressions/xpath` | 0 | 6 | 0% |
 | `float_semantics` | 0 | 390 | 0% |
 | `join` | 54 | 56 | 96% |
-| `operators` | 34 | 92 | 37% |
-| `windows` | 96 | 199 | 48% |
-| **All** | 1776 | 5397 | 33% |
+| `operators` | 45 | 92 | 49% |
+| `windows` | 97 | 199 | 49% |
+| **All** | 1956 | 5397 | 36% |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->
 

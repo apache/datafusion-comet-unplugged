@@ -10,8 +10,15 @@ The syntax and statements of Spark SQL. [Functions](functions.md) and
 [types and casts](types.md) have pages of their own, and [Spark coverage](README.md) says what the
 statuses mean.
 
-- Tables are registered with DataFusion's `CREATE EXTERNAL TABLE`. There is no Hive metastore or other
-  catalog.
+SQL is parsed and planned by `datafusion-spark-sql`, of which this repository has a
+[copy](../../crates/sql/VENDORED.md). What it cannot plan is an error. It is not given to DataFusion's
+planner, which can plan some of the same syntax with another meaning.
+
+- `CREATE TABLE ... USING ... LOCATION` registers files as a table, and so does DataFusion's
+  `CREATE EXTERNAL TABLE`. There is no Hive metastore or other catalog.
+- A table without a `LOCATION` is kept in the memory of the session. `comet-connect` can query one when it
+  runs without a scheduler, but queries on Ballista cannot.
+- DataFusion's `COPY (query) TO` is planned by DataFusion, with the query in it.
 - Settings are DataFusion's and Ballista's (`SET datafusion.execution.enable_ansi_mode = false`), plus
   the `spark.*` options of datafusion-spark.
 
@@ -31,18 +38,18 @@ statuses mean.
 | Aggregate `FILTER (WHERE ...)` | Same as Spark |  |
 | `SELECT DISTINCT` | Same as Spark |  |
 | `SELECT * EXCEPT` | Same as Spark |  |
-| Alias used later in the same `SELECT` | Fails | Schema error: No field named a. Valid fields are emp.id, emp.name, emp.dept, emp.salary. |
+| Alias used later in the same `SELECT` | Fails | Cannot resolve column `a`. Available columns: emp.id, emp.name, emp.dept, emp.salary |
 | Common table expressions | Same as Spark |  |
 | Recursive common table expressions | Same as Spark |  |
 | `VALUES` as a table | Same as Spark |  |
-| `VALUES` without parentheses | Fails | ParserError("Expected: (, found: 1 at Line: 1, Column: 8") |
+| `VALUES` without parentheses | Same as Spark |  |
 | `UNION`, `INTERSECT`, `EXCEPT` | Same as Spark |  |
-| `MINUS` | Fails | MINUS not implemented |
-| `PIVOT` | Fails | Unsupported ast node Pivot { table: Derived { lateral: false, subquery: Query { with: None, body: Select(Select { select\_token: TokenWith... |
-| `UNPIVOT` | Fails | Unsupported ast node Unpivot { table: Derived { lateral: false, subquery: Query { with: None, body: Select(Select { select\_token: TokenWi... |
-| `TABLESAMPLE` | Same as Spark |  |
-| `SORT BY`, `DISTRIBUTE BY` | Fails | SORT BY |
-| Pipe syntax `\|>` | Fails | ParserError("Expected: SELECT, VALUES, or a subquery in the query body, found: FROM at Line: 1, Column: 1") |
+| `MINUS` | Same as Spark |  |
+| `PIVOT` | Fails | PIVOT is not supported |
+| `UNPIVOT` | Fails | UNPIVOT is not supported |
+| `TABLESAMPLE` | Fails | TABLESAMPLE is not supported |
+| `SORT BY`, `DISTRIBUTE BY` | Fails | Physical plan does not support DistributeBy partitioning |
+| Pipe syntax `\|>` | Same as Spark |  |
 | Hints | Same as Spark |  |
 
 ## Joins and subqueries
@@ -53,7 +60,7 @@ statuses mean.
 | `LEFT SEMI`, `LEFT ANTI` | Same as Spark |  |
 | `JOIN ... USING`, `NATURAL JOIN` | Same as Spark |  |
 | `CROSS JOIN` | Same as Spark |  |
-| `LATERAL` subquery | Fails | Physical plan does not support logical expression OuterReferenceColumn(Field { name: "id", data\_type: Int32, nullable: true }, Column { r... |
+| `LATERAL` subquery | Fails | LATERAL subqueries are not supported |
 | Scalar subquery | Same as Spark |  |
 | Correlated scalar subquery | Same as Spark |  |
 | `EXISTS`, `IN` | Same as Spark |  |
@@ -76,8 +83,8 @@ statuses mean.
 |---|---|---|
 | Generator in `FROM` | Same as Spark |  |
 | Generator in the `SELECT` list | Missing | no function `explode` |
-| `LATERAL VIEW` | Fails | LATERAL VIEWS |
-| `LATERAL` join with a generator | Fails | Schema error: No field named nested.xs. |
+| `LATERAL VIEW` | Same as Spark |  |
+| `LATERAL` join with a generator | Fails | LATERAL table functions are not supported |
 
 ## Expressions
 
@@ -86,40 +93,40 @@ statuses mean.
 | Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD` | Same as Spark |  |
 | Binary literals `X'1F'` | Same as Spark |  |
 | Double-quoted strings | Same as Spark |  |
-| Backslash escapes in strings | Different result | `a\tb`, Spark gives `a b` |
-| Raw strings `r'\d'` | Fails | Schema error: No field named r. |
+| Backslash escapes in strings | Same as Spark |  |
+| Raw strings `r'\d'` | Same as Spark |  |
 | `INTERVAL` arithmetic | Same as Spark |  |
-| `DIV` | Fails | Operator DIV is not yet supported |
-| `!`, `<=>` | Fails | Unsupported SQL unary operator BangNot |
-| Bitwise `&`, `\|`, `^`, `~` | Fails | Unsupported SQL unary operator BitwiseNot |
+| `DIV` | Same as Spark |  |
+| `!`, `<=>` | Same as Spark |  |
+| Bitwise `&`, `\|`, `^`, `~` | Same as Spark |  |
 | `CASE` | Same as Spark |  |
-| `LIKE`, `ILIKE`, `RLIKE` | Fails | Unsupported ast node in sqltorel: RLike { negated: false, expr: Value(ValueWithSpan { value: SingleQuotedString("Ab"), span: Span(Locatio... |
-| `LIKE ANY` | Fails | ANY in LIKE expression |
+| `LIKE`, `ILIKE`, `RLIKE` | Same as Spark |  |
+| `LIKE ANY` | Same as Spark |  |
 | `::` casts | Same as Spark |  |
 | Lambdas | Missing | no function `transform` |
 | Array index and map key `a[0]`, `m['k']` | Same as Spark |  |
 | Struct field `s.a` | Same as Spark |  |
 | `EXTRACT` | Same as Spark |  |
 | Named arguments `f(x => 1)` | Missing | no function `mask` |
-| Parameters | Fails | Placeholder ':a' was not provided a value for execution. |
+| Parameters | Fails | Placeholder '$a' was not provided a value for execution. |
 
 ## Statements
 
 | Feature | Status | Details |
 |---|---|---|
-| `CREATE TEMPORARY VIEW` | Fails | Temporary views not supported |
-| `CREATE TABLE ... USING` | Fails | Hive formats not supported: Some(HiveFormat { row\_format: None, serde\_properties: None, storage: Some(Using { format: Ident { value: "par... |
-| `CREATE TABLE ... AS SELECT` | Fails | Hive formats not supported: Some(HiveFormat { row\_format: None, serde\_properties: None, storage: Some(Using { format: Ident { value: "par... |
-| `INSERT INTO` | Fails | Hive formats not supported: Some(HiveFormat { row\_format: None, serde\_properties: None, storage: Some(Using { format: Ident { value: "par... |
-| `INSERT OVERWRITE` | Fails | Hive formats not supported: Some(HiveFormat { row\_format: None, serde\_properties: None, storage: Some(Using { format: Ident { value: "par... |
-| `DROP TABLE` | Fails | Hive formats not supported: Some(HiveFormat { row\_format: None, serde\_properties: None, storage: Some(Using { format: Ident { value: "par... |
-| `CREATE DATABASE`, `USE` | Fails | Unsupported SQL statement: USE db\_one |
-| `SHOW TABLES` | Fails | SHOW TABLES FILTER not supported |
-| `DESCRIBE TABLE` | Fails | ParserError("Expected: end of statement, found: emp at Line: 1, Column: 16") |
-| `SET spark.sql.*` | Fails | Invalid or Unsupported Configuration: Config value "sql" not found on SparkOptions |
-| `CACHE TABLE` | Fails | Unsupported SQL statement: CACHE TABLE emp |
-| `CREATE FUNCTION` with a SQL body | Fails | ParserError("Expected: an object type after CREATE, found: FUNCTION at Line: 1, Column: 18") |
-| Session variables | Fails | ParserError("Expected: CURSOR, found: var\_a at Line: 1, Column: 18") |
-| Query a file by path | Fails | table 'spark\_catalog.parquet.&lt;dir>/t' not found |
+| `CREATE TEMPORARY VIEW` | Same as Spark |  |
+| `CREATE TABLE ... USING` | Same as Spark |  |
+| `CREATE TABLE ... AS SELECT` | Same as Spark |  |
+| `INSERT INTO` | Same as Spark |  |
+| `INSERT OVERWRITE` | Same as Spark |  |
+| `DROP TABLE` | Same as Spark |  |
+| `CREATE DATABASE`, `USE` | Fails | Statement is not supported: USE db\_one |
+| `SHOW TABLES` | Fails | Statement is not supported: SHOW TABLES LIKE 'emp' |
+| `DESCRIBE TABLE` | Different result | `[[id, Int32, YES], [name, Utf8, YES], [dept, Utf8, YES], ...`, Spark gives `[[id, int, NULL], [name, string, NULL], [dept, string, NU...` |
+| `SET spark.sql.*` | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Int32 caused by Arrow error: Cast error: C... |
+| `CACHE TABLE` | Fails | Statement is not supported: CACHE TABLE emp |
+| `CREATE FUNCTION` with a SQL body | Fails | External error: CREATE FUNCTION is not supported yet at line 1, column 18 |
+| Session variables | Fails | External error: Expected a statement, found 'DECLARE' at line 1, column 1 |
+| Query a file by path | Fails | Table or view not found: parquet.&lt;dir>/t |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->

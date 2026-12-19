@@ -236,6 +236,11 @@ async fn reports_analysis_errors_as_spark_exceptions() {
         details.contains("org.apache.spark.sql.AnalysisException"),
         "{details}"
     );
+    let status = execute(&mut client, sql("SELECT FROM WHERE"))
+        .await
+        .unwrap_err();
+    let details = String::from_utf8_lossy(status.details()).to_string();
+    assert!(details.contains("ParseException"), "{details}");
 }
 
 #[tokio::test]
@@ -503,7 +508,7 @@ async fn runs_window_functions() {
 async fn explodes_arrays_and_maps() {
     let mut client = client().await;
     let input = sql(
-        "SELECT * FROM (VALUES (1, [10, 20], map('x', 1)), (2, [], map('y', 2)), (3, NULL, NULL)) \
+        "SELECT * FROM (VALUES (1, array(10, 20), map('x', 1)), (2, array(), map('y', 2)), (3, NULL, NULL)) \
          t(id, xs, m)",
     );
     let alias = |e: Expression, names: &[&str]| {
@@ -699,5 +704,35 @@ async fn runs_correlated_subqueries() {
             "+----+----+",
         ]
         .join("\n")
+    );
+}
+
+#[tokio::test]
+async fn expression_strings_are_spark_sql() {
+    let mut client = client().await;
+    let string = |s: &str| {
+        expr(ExprType::ExpressionString(pe::ExpressionString {
+            expression: s.into(),
+        }))
+    };
+    let select = |s: &str| {
+        rel(RelType::Project(Box::new(Project {
+            input: Some(Box::new(sql("SELECT 2147483647 AS a, 'x' AS b"))),
+            expressions: vec![string(s)],
+        })))
+    };
+    let responses = execute(&mut client, select("b RLIKE 'X|x' AS c"))
+        .await
+        .unwrap();
+    assert!(
+        pretty(&responses).contains("true"),
+        "{}",
+        pretty(&responses)
+    );
+    // DataFusion's parser would add these as bigints.
+    let status = execute(&mut client, select("a + 1")).await.unwrap_err();
+    assert!(
+        status.message().contains("ARITHMETIC_OVERFLOW"),
+        "{status:?}"
     );
 }

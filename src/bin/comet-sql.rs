@@ -8,7 +8,7 @@
 use std::path::PathBuf;
 
 use clap::Parser;
-use comet_unplugged::dialect::parse_sql;
+use comet_unplugged::sql::{plan_sql, split_statements};
 use datafusion::arrow::util::pretty::print_batches;
 use datafusion::error::Result;
 use datafusion::prelude::SessionContext;
@@ -66,10 +66,9 @@ async fn main() -> Result<()> {
 }
 
 async fn run_script(ctx: &SessionContext, sql: &str) -> Result<()> {
-    let statements = parse_sql(&ctx.state(), sql)?;
-    for statement in statements {
+    for statement in split_statements(sql)? {
         // Each statement is planned against the session as the ones before it left it.
-        let plan = ctx.state().statement_to_plan(statement).await?;
+        let plan = plan_sql(&ctx.state(), statement).await?;
         let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
         if !batches.is_empty() {
             print_batches(&batches)?;

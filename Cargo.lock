@@ -902,6 +902,7 @@ dependencies = [
  "clap",
  "datafusion",
  "datafusion-spark",
+ "datafusion-spark-sql",
  "futures",
  "log",
  "prost",
@@ -1869,6 +1870,19 @@ dependencies = [
  "sha2",
  "twox-hash",
  "url",
+]
+
+[[package]]
+name = "datafusion-spark-sql"
+version = "56.1.0"
+dependencies = [
+ "arrow",
+ "datafusion",
+ "datafusion-common",
+ "datafusion-expr",
+ "datafusion-spark",
+ "log",
+ "tokio",
 ]
 
 [[package]]

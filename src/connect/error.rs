@@ -9,6 +9,7 @@ use std::collections::HashMap;
 
 use datafusion::arrow::error::ArrowError;
 use datafusion::error::DataFusionError;
+use datafusion_spark_sql::parser::ParseError;
 use prost::Message;
 use tonic::{Code, Status};
 
@@ -94,7 +95,7 @@ pub fn to_status(e: DataFusionError) -> Status {
         {
             (ARITHMETIC, None)
         }
-        DataFusionError::SQL(..) => (
+        _ if is_parse_error(e.find_root()) => (
             &[
                 "org.apache.spark.sql.catalyst.parser.ParseException",
                 "org.apache.spark.sql.AnalysisException",
@@ -115,4 +116,12 @@ pub fn to_status(e: DataFusionError) -> Status {
         _ => (&["org.apache.spark.SparkException"], None),
     };
     spark_status(classes, error_class, message)
+}
+
+fn is_parse_error(e: &DataFusionError) -> bool {
+    match e {
+        DataFusionError::SQL(..) => true,
+        DataFusionError::External(e) => e.is::<ParseError>(),
+        _ => false,
+    }
 }

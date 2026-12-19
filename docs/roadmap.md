@@ -10,19 +10,21 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 1,776 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 1,956 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
 
-Most fixes belong upstream, in [datafusion-spark], DataFusion or sqlparser-rs. A function that a query
-needs before then can go in `src/functions.rs`.
+Most fixes belong upstream, in [datafusion-spark] or DataFusion. A function that a query needs before
+then can go in `src/functions.rs`. The SQL parser and planner are a [copy](../crates/sql/VENDORED.md) of a
+pull request to datafusion-spark, and fixes to them go there too.
 
 ## 1. No silent wrong answers
 
 - **`sum` of integers** wraps on overflow, where Spark gives an error in ANSI mode.
 - **`date_format`** does not read Spark's patterns: `yyyy-MM-dd` comes back as it is.
-- **Backslash escapes** in strings are kept as they are written.
+- **`FROM a, b JOIN c`** joins `b` and `c` first, where Spark joins from left to right
+  ([datafusion-spark#520]).
 - **`TIMESTAMP`** has no time zone, where Spark's is in the session's time zone.
 - The rest of the functions with a [different result](compatibility/functions.md).
 
@@ -30,27 +32,24 @@ needs before then can go in `src/functions.rs`.
 
 | Problem | Queries |
 |---|---|
-| Missing functions: `sort_array`, `filter`, `get_json_object`, `timestamp_seconds`, `sequence`, `first`, `last`, `max_by`, `regexp_extract`, `percentile`, `split` and others | 938 |
-| Casts written as functions: `double(x)`, `date(x)`, `timestamp(x)` | 695 |
-| `CREATE TABLE ... USING ... AS SELECT`, and tables that a failed statement did not create | 371 |
-| `TIMESTAMP_NTZ` | 177 |
-| Arguments that are not coerced, such as a string given to `date_add` | 165 |
-| The `TIME` type | 135 |
-| `COLLATE` | 119 |
-| `SET spark.sql.*` | 64 |
-
-`CREATE TABLE ... USING` itself is not in the counts, because the tests create those tables in another
-way. Nearly every file of Comet's tests starts with one.
+| Casts written as functions: `double(x)`, `date(x)`, `timestamp(x)` | 1,047 |
+| Missing functions: `sort_array`, `filter`, `get_json_object`, `timestamp_seconds`, `sequence`, `first`, `last`, `max_by`, `regexp_extract`, `percentile`, `split` and others | 1,030 |
+| Arguments that are not coerced, such as a string given to `date_add` | 198 |
+| Casts that DataFusion does not do, or does differently, such as booleans to decimals | 161 |
+| `COLLATE` | 142 |
+| The `TIME` type | 139 |
+| `SET spark.sql.*` | 23 |
 
 The result types come next. `row_number`, `ntile`, `cardinality` and `approx_count_distinct` give unsigned
-64-bit integers, which clients see as `decimal(20,0)`, and arithmetic on decimal literals gives `double`.
+64-bit integers, which clients see as `decimal(20,0)`.
 
 ## 3. SQL and DataFrame features
 
-- Generators in the `SELECT` list, `LATERAL VIEW` and lateral joins. A generator works only as
-  `FROM explode(...)`, and in `DataFrame.select`.
-- `PIVOT` and `UNPIVOT`, `DIV`, `RLIKE`, `!`, `~`, lambdas and pipe syntax.
-- `CREATE TEMPORARY VIEW`, `SHOW TABLES`, `DESCRIBE`, and querying a file by its path.
+- Generators in the `SELECT` list, and lateral joins and subqueries. `LATERAL VIEW` takes only `explode`.
+- `PIVOT` and `UNPIVOT`, lambdas, `TABLESAMPLE`, and `DISTRIBUTE BY`.
+- `SHOW TABLES`, `USE`, `CACHE TABLE`, Spark's output of `DESCRIBE`, and querying a file by its path.
+- Two columns of the same name in a query, such as `SELECT a, a`.
+- Tables without a `LOCATION` on a Ballista cluster.
 - In DataFrames: `fillna`, `dropna`, `replace`, `describe`, `pivot` and the higher-order functions.
 
 ## 4. Beyond single queries
@@ -70,4 +69,5 @@ UDFs, Structured Streaming, ML, and the XML, sketch and geospatial functions.
 The [epic] tracks the work.
 
 [datafusion-spark]: https://github.com/apache/datafusion-spark
+[datafusion-spark#520]: https://github.com/apache/datafusion-spark/issues/520
 [epic]: https://github.com/apache/datafusion-comet-unplugged/issues/4
