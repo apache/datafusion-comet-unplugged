@@ -10,7 +10,7 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 2,624 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 2,670 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
@@ -22,13 +22,12 @@ pull request to datafusion-spark, and fixes to them go there too.
 ## 1. No silent wrong answers
 
 - **`sum` of integers** wraps on overflow, where Spark gives an error in ANSI mode.
-- **`date_format`** does not read Spark's patterns: `yyyy-MM-dd` comes back as it is.
 - **`FROM a, b JOIN c`** joins `b` and `c` first, where Spark joins from left to right
   ([datafusion-spark#520]).
 - **`TIMESTAMP`** has no time zone, where Spark's is in the session's time zone.
-- **Other answers that differ** in 428 queries of Comet's tests, with no large group left. Among them are
-  `NULL`s in `arrays_overlap` and `arrays_zip`, arrays and structs cast to strings, `from_unixtime`, and
-  `parse_url` of something that is not a URL.
+- **Other answers that differ** in 381 queries of Comet's tests, with no large group left. Among them are
+  `NULL`s in `arrays_overlap` and `arrays_zip`, arrays and structs cast to strings, and `parse_url` of
+  something that is not a URL.
 - The rest of the functions with a [different result](compatibility/functions.md).
 
 ## 2. What holds back the most queries
@@ -37,9 +36,9 @@ pull request to datafusion-spark, and fixes to them go there too.
 |---|---|
 | Missing functions: `sort_array`, `filter`, `get_json_object`, `timestamp_seconds`, `sequence`, `first`, `last`, `max_by`, `regexp_extract`, `percentile`, `split` and others | 1,125 |
 | Casts that DataFusion does not do, or does differently, such as booleans to decimals | 225 |
-| Arguments that are not coerced, such as a string given to `date_add` | 189 |
+| Arguments that are not coerced, such as a string given to `date_add` | 191 |
 | `COLLATE` | 159 |
-| The `TIME` type | 139 |
+| The `TIME` type | 137 |
 | `PIVOT` | 36 |
 
 The result types come next. `row_number`, `ntile`, `cardinality` and `approx_count_distinct` give unsigned

@@ -671,3 +671,40 @@ async fn rint_takes_decimals() {
         .unwrap();
     assert!(rows.contains("| 2.0 | 4.0 | 7.0 |"), "{rows}");
 }
+
+#[tokio::test]
+async fn dates_and_times_are_formatted_in_the_session_time_zone() {
+    let ctx = context();
+    let zone = "SET datafusion.execution.time_zone = 'America/New_York'";
+    spark_query(&ctx, zone).await.unwrap();
+    assert_values(
+        &ctx,
+        &[
+            (
+                "date_format(DATE'2024-07-01', 'yyyy-MM-dd HH z')",
+                "2024-07-01 00 EDT",
+            ),
+            (
+                "date_format(TIMESTAMP'2024-07-01 10:00:00', 'HH XXX')",
+                "10 -04:00",
+            ),
+            (
+                "date_format(TIMESTAMP_NTZ'2024-07-01 10:00:00', 'HH XXX')",
+                "10 -04:00",
+            ),
+            ("date_format('2024-07-01 10:11:12', 'HH:mm')", "10:11"),
+            ("date_format(DATE'2024-07-01', NULL)", ""),
+            (
+                "date_format(d, p) FROM VALUES (DATE'2024-07-01', 'MMM') t(d, p)",
+                "Jul",
+            ),
+            ("date_format(1, 'yyyy')", "[DATATYPE_MISMATCH"),
+            ("from_unixtime(0)", "1969-12-31 19:00:00"),
+            ("from_unixtime('12', 'ss')", "12"),
+            ("from_unixtime(1.9)", "1969-12-31 19:00:01"),
+            ("from_unixtime(NULL)", ""),
+            ("to_char(DATE'2024-07-01', 'yyyy')", "2024"),
+        ],
+    )
+    .await;
+}

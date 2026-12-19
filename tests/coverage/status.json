@@ -861,23 +861,23 @@
    5
   ],
   "expressions/datetime/date_format.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/date_format_enabled.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/date_format_time_parser_policy.sql": [
-   1,
+   7,
    7
   ],
   "expressions/datetime/date_format_time_parser_policy_corrected.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/date_format_time_parser_policy_exception.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/date_format_time_parser_policy_legacy.sql": [
@@ -909,23 +909,23 @@
    3
   ],
   "expressions/datetime/from_unix_time.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/from_unix_time_enabled.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/from_unix_time_time_parser_policy.sql": [
-   0,
+   7,
    7
   ],
   "expressions/datetime/from_unix_time_time_parser_policy_corrected.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/from_unix_time_time_parser_policy_exception.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/from_unix_time_time_parser_policy_legacy.sql": [
@@ -969,7 +969,7 @@
    43
   ],
   "expressions/datetime/make_date_ansi.sql": [
-   19,
+   20,
    34
   ],
   "expressions/datetime/make_dt_interval.sql": [
@@ -1069,15 +1069,15 @@
    9
   ],
   "expressions/datetime/routing_temporal_disabled.sql": [
-   4,
+   8,
    12
   ],
   "expressions/datetime/routing_temporal_enabled.sql": [
-   4,
+   8,
    12
   ],
   "expressions/datetime/routing_temporal_opt_in.sql": [
-   4,
+   8,
    12
   ],
   "expressions/datetime/routing_timezone_disabled.sql": [
@@ -2830,7 +2830,7 @@
   "date": "same",
   "date_add": "fails",
   "date_diff": "same",
-  "date_format": "wrong",
+  "date_format": "same",
   "date_from_unix_date": "same",
   "date_part": "partly",
   "date_sub": "fails",
@@ -2875,7 +2875,7 @@
   "format_string": "same",
   "from_csv": "missing",
   "from_json": "missing",
-  "from_unixtime": "wrong",
+  "from_unixtime": "same",
   "from_utc_timestamp": "type",
   "from_xml": "missing",
   "get": "missing",
@@ -3128,7 +3128,7 @@
   "timestamp_seconds": "missing",
   "tinyint": "same",
   "to_binary": "same",
-  "to_char": "fails",
+  "to_char": "partly",
   "to_csv": "missing",
   "to_date": "partly",
   "to_json": "partly",
@@ -3139,7 +3139,7 @@
   "to_timestamp_ntz": "missing",
   "to_unix_timestamp": "missing",
   "to_utc_timestamp": "type",
-  "to_varchar": "missing",
+  "to_varchar": "partly",
   "to_variant_object": "missing",
   "to_xml": "missing",
   "transform": "missing",
