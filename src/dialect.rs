@@ -6,6 +6,8 @@
 //!
 //! - `VALUES (...), (...) AS t(a, b)` as a statement, which is read as
 //!   `SELECT * FROM (VALUES (...), (...)) AS t(a, b)`.
+//! - Number literals with a type suffix, such as `3.0D` and `1Y`. sqlparser reads the suffix as an
+//!   alias, so it would silently be a column name in a select list.
 //!
 //! [`parse_sql`] also applies the rewrites of [`crate::rewrite`] to what it parses with it.
 
@@ -16,11 +18,13 @@ use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::SessionState;
 use datafusion::logical_expr::LogicalPlan;
 use datafusion::sql::parser::{DFParserBuilder, Statement as DFStatement};
-use datafusion::sql::sqlparser::ast::{Expr, SetExpr, Statement, TableFactor};
+use datafusion::sql::sqlparser::ast::{Expr, SetExpr, Statement, TableFactor, Value};
 use datafusion::sql::sqlparser::dialect::{dialect_from_str, Dialect, SparkSqlDialect};
 use datafusion::sql::sqlparser::keywords::Keyword;
 use datafusion::sql::sqlparser::parser::{Parser, ParserError};
 use datafusion::sql::sqlparser::tokenizer::Token;
+
+use crate::rewrite::NUMBER_SUFFIXES;
 
 /// [`SparkSqlDialect`], with the statements listed in the module docs.
 ///
@@ -92,6 +96,10 @@ impl Dialect for CometSparkDialect {
     fn supports_pipe_operator(&self) -> bool {
         self.spark.supports_pipe_operator()
     }
+    fn parse_prefix(&self, parser: &mut Parser) -> Option<Result<Expr, ParserError>> {
+        suffixed_number(parser).map(Ok)
+    }
+
     fn parse_infix(
         &self,
         parser: &mut Parser,
@@ -107,6 +115,31 @@ impl Dialect for CometSparkDialect {
             _ => None,
         }
     }
+}
+
+/// A number literal with one of [`NUMBER_SUFFIXES`] right after it, as a number that ends with the
+/// suffix. [`crate::rewrite`] gives it its type. A minus sign is part of it, because `-128Y` is in
+/// the range of its type and `128Y` is not.
+fn suffixed_number(parser: &mut Parser) -> Option<Expr> {
+    let minus = usize::from(parser.peek_token_ref().token == Token::Minus);
+    let number = parser.peek_nth_token_ref(minus);
+    let suffix = parser.peek_nth_token_ref(minus + 1);
+    let (Token::Number(n, false), Token::Word(w)) = (&number.token, &suffix.token) else {
+        return None;
+    };
+    let name = w.value.to_ascii_uppercase();
+    if w.quote_style.is_some()
+        || number.span.end != suffix.span.start
+        || !NUMBER_SUFFIXES.contains(&name.as_str())
+    {
+        return None;
+    }
+    let sign = if minus == 1 { "-" } else { "" };
+    let literal = Expr::value(Value::Number(format!("{sign}{n}{name}"), false));
+    for _ in 0..minus + 2 {
+        parser.next_token();
+    }
+    Some(literal)
 }
 
 /// `VALUES ... [AS] t(a, b)`: the alias names the rows as a table, which a query takes from.

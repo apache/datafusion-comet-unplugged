@@ -125,7 +125,7 @@
    5
   ],
   "expressions/aggregate/min_max_struct.sql": [
-   12,
+   14,
    21
   ],
   "expressions/aggregate/min_max_struct_many_batches.sql": [
@@ -213,7 +213,7 @@
    5
   ],
   "expressions/array/array_contains.sql": [
-   9,
+   12,
    12
   ],
   "expressions/array/array_contains_collation.sql": [
@@ -221,7 +221,7 @@
    1
   ],
   "expressions/array/array_contains_eager_eval.sql": [
-   0,
+   1,
    2
   ],
   "expressions/array/array_contains_floating_point.sql": [
@@ -429,7 +429,7 @@
    6
   ],
   "expressions/array/arrays_zip_shared_subexpression.sql": [
-   0,
+   2,
    6
   ],
   "expressions/array/arrays_zip_time.sql": [
@@ -469,11 +469,11 @@
    4
   ],
   "expressions/array/get_array_item.sql": [
-   2,
+   8,
    9
   ],
   "expressions/array/get_array_item_ansi.sql": [
-   3,
+   10,
    12
   ],
   "expressions/array/get_array_struct_fields.sql": [
@@ -497,15 +497,15 @@
    33
   ],
   "expressions/array/routing_arrays_disabled.sql": [
-   1,
+   5,
    14
   ],
   "expressions/array/routing_arrays_enabled.sql": [
-   1,
+   5,
    14
   ],
   "expressions/array/routing_arrays_opt_in.sql": [
-   1,
+   5,
    14
   ],
   "expressions/array/routing_collection_collation_disabled.sql": [
@@ -537,7 +537,7 @@
    4
   ],
   "expressions/array/size_shared_subexpression.sql": [
-   0,
+   3,
    4
   ],
   "expressions/array/slice.sql": [
@@ -641,7 +641,7 @@
    8
   ],
   "expressions/cast/cast_literal_ansi.sql": [
-   4,
+   6,
    13
   ],
   "expressions/cast/cast_string_to_date_ansi.sql": [
@@ -721,7 +721,7 @@
    4
   ],
   "expressions/conditional/case_when_ansi.sql": [
-   0,
+   1,
    3
   ],
   "expressions/conditional/case_when_field_names.sql": [
@@ -753,7 +753,7 @@
    28
   ],
   "expressions/conditional/if_expr.sql": [
-   8,
+   11,
    11
   ],
   "expressions/conditional/if_nested_nullability.sql": [
@@ -1429,7 +1429,7 @@
    15
   ],
   "expressions/map/map_builders_float_key_gate_legacy.sql": [
-   1,
+   2,
    2
   ],
   "expressions/map/map_builders_float_key_gate_spark_4_0.sql": [
@@ -1473,7 +1473,7 @@
    5
   ],
   "expressions/map/map_from_arrays_shared_subexpression.sql": [
-   0,
+   1,
    4
   ],
   "expressions/map/map_from_entries.sql": [
@@ -1497,11 +1497,11 @@
    2
   ],
   "expressions/map/map_lookup_shared_subexpression.sql": [
-   0,
+   17,
    45
   ],
   "expressions/map/map_lookup_shared_subexpression_decimal.sql": [
-   0,
+   2,
    5
   ],
   "expressions/map/map_lookup_shared_subexpression_interpreted.sql": [
@@ -1509,11 +1509,11 @@
    6
   ],
   "expressions/map/map_lookup_shared_subexpression_operators.sql": [
-   0,
+   3,
    9
   ],
   "expressions/map/map_lookup_shared_subexpression_repeated.sql": [
-   0,
+   1,
    8
   ],
   "expressions/map/map_null_short_circuit.sql": [
@@ -1597,11 +1597,11 @@
    2
   ],
   "expressions/math/arithmetic.sql": [
-   7,
+   11,
    14
   ],
   "expressions/math/arithmetic_ansi.sql": [
-   9,
+   17,
    46
   ],
   "expressions/math/arithmetic_try.sql": [
@@ -1693,7 +1693,7 @@
    27
   ],
   "expressions/math/greatest_least_floating_point.sql": [
-   0,
+   1,
    12
   ],
   "expressions/math/greatest_least_nested_nulls.sql": [
@@ -1769,7 +1769,7 @@
    2
   ],
   "expressions/math/round.sql": [
-   1,
+   3,
    12
   ],
   "expressions/math/round_ansi.sql": [
@@ -2005,7 +2005,7 @@
    16
   ],
   "expressions/string/length.sql": [
-   13,
+   14,
    15
   ],
   "expressions/string/levenshtein.sql": [
@@ -2469,7 +2469,7 @@
    14
   ],
   "operators/topk_later_key_ansi.sql": [
-   13,
+   9,
    54
   ],
   "windows/nested_float_order_keys.sql": [
@@ -2583,13 +2583,13 @@
   "spark-connect/User-defined functions/`groupBy().applyInPandas`": "fails",
   "spark-connect/User-defined functions/`mapInPandas`": "fails",
   "spark-connect/User-defined functions/pandas UDFs": "fails",
-  "sql/Expressions/Array index and map key `a[0]`, `m['k']`": "wrong",
+  "sql/Expressions/Array index and map key `a[0]`, `m['k']`": "same",
   "sql/Expressions/Backslash escapes in strings": "wrong",
   "sql/Expressions/Binary literals `X'1F'`": "same",
   "sql/Expressions/Bitwise `&`, `|`, `^`, `~`": "fails",
   "sql/Expressions/Double-quoted strings": "same",
   "sql/Expressions/Lambdas": "missing",
-  "sql/Expressions/Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD`": "type",
+  "sql/Expressions/Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD`": "same",
   "sql/Expressions/Named arguments `f(x => 1)`": "missing",
   "sql/Expressions/Parameters": "fails",
   "sql/Expressions/Raw strings `r'\\d'`": "fails",
@@ -2658,12 +2658,12 @@
   "sql/Window functions/`RANGE` frame": "same",
   "sql/Window functions/`ROWS` frame": "same",
   "sql/Window functions/`avg` over a sliding frame": "fails",
-  "types/ANSI mode/Array index out of bounds is an error": "wrong",
+  "types/ANSI mode/Array index out of bounds is an error": "same",
   "types/ANSI mode/Division by zero is an error": "same",
-  "types/ANSI mode/Integer overflow is an error": "wrong",
+  "types/ANSI mode/Integer overflow is an error": "same",
   "types/ANSI mode/Invalid cast is an error": "same",
   "types/Casts/Array and struct to string": "fails",
-  "types/Casts/Double to string": "fails",
+  "types/Casts/Double to string": "wrong",
   "types/Casts/String to boolean": "same",
   "types/Casts/String to date and timestamp": "fails",
   "types/Casts/String to numbers": "same",
@@ -2811,7 +2811,7 @@
   "cot": "same",
   "count": "same",
   "count_if": "missing",
-  "count_min_sketch": "fails",
+  "count_min_sketch": "missing",
   "covar_pop": "same",
   "covar_samp": "same",
   "crc32": "same",

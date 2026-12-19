@@ -132,3 +132,54 @@ async fn pipelined_execution_runs_multi_stage_queries() {
         .join("\n")
     );
 }
+
+/// The functions that `+` and `array[i]` are planned with must reach the executors.
+#[tokio::test]
+async fn executors_check_overflow_and_array_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("n.parquet");
+    SessionContext::new()
+        .sql(&format!(
+            "COPY (SELECT arrow_cast(column1, 'Int32') AS a, make_array(5, 6) AS xs \
+             FROM (VALUES (1), (2147483647))) TO '{}' STORED AS PARQUET",
+            path.display()
+        ))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    let ctx = comet_unplugged::standalone().await.unwrap();
+    ctx.register_parquet("n", path.to_str().unwrap(), Default::default())
+        .await
+        .unwrap();
+    let run = |sql: &'static str| {
+        let ctx = ctx.clone();
+        async move { ctx.sql(sql).await?.collect().await }
+    };
+    let batches = run("SELECT a - 1 AS b, max(xs[0]) AS x FROM n GROUP BY a - 1 ORDER BY b")
+        .await
+        .unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+------------+---+",
+            "| b          | x |",
+            "+------------+---+",
+            "| 0          | 5 |",
+            "| 2147483646 | 5 |",
+            "+------------+---+",
+        ]
+        .join("\n")
+    );
+    for (sql, error) in [
+        (
+            "SELECT a + CAST(1 AS INT) AS b, count(*) FROM n GROUP BY 1",
+            "ARITHMETIC_OVERFLOW",
+        ),
+        ("SELECT max(xs[2]) FROM n", "INVALID_ARRAY_INDEX"),
+    ] {
+        let err = run(sql).await.unwrap_err().to_string();
+        assert!(err.contains(error), "{sql}: {err}");
+    }
+}

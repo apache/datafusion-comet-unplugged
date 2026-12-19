@@ -406,3 +406,53 @@ async fn array_index_counts_from_zero() {
         ])
     );
 }
+
+#[tokio::test]
+async fn number_suffixes_give_the_type() {
+    let ctx = context();
+    let sql = "SELECT 3.0D, (1.5d), abs(-2F), 1e2D, 7S, -128Y, 1.50BD, 0.001BD, 12e2BD, 5L";
+    let plan = plan_sql(&ctx.state(), sql).await.unwrap();
+    let types: Vec<String> = plan
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.data_type().to_string())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "Float64",
+            "Float64",
+            "Float32",
+            "Float64",
+            "Int16",
+            "Int8",
+            "Decimal128(3, 2)",
+            "Decimal128(3, 3)",
+            "Decimal128(4, 0)",
+            "Int64",
+        ]
+    );
+    assert_eq!(
+        spark_query(&ctx, sql).await.unwrap(),
+        table(&[
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+            "| 3.0 | 1.5 | abs(-2) | 1e2   | 7 | -128 | 1.50 | 0.001 | 12e2 | 5 |",
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+            "| 3.0 | 1.5 | 2.0     | 100.0 | 7 | -128 | 1.50 | 0.001 | 1200 | 5 |",
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+        ])
+    );
+    // With a space it is an alias, as in Spark.
+    assert!(spark_query(&ctx, "SELECT 3.0 D")
+        .await
+        .unwrap()
+        .contains("| d   |"));
+    assert!(spark_query(
+        &ctx,
+        "SELECT x FROM VALUES (1.5D), (2D) AS t(x) WHERE x > 1.6D"
+    )
+    .await
+    .unwrap()
+    .contains("| 2.0 |"));
+}

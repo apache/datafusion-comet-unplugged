@@ -9,6 +9,8 @@
 //!   with Spark's `L` suffix stays a `BIGINT`. Literals that DataFusion needs as plain numbers
 //!   are left alone: `LIMIT`, `OFFSET`, positions in `GROUP BY` and `ORDER BY`, window frame
 //!   offsets, interval values, and the arguments of DataFusion's `range` and `generate_series`.
+//! - A literal with another type suffix, which [`crate::dialect`] reads, gets the type that the
+//!   suffix stands for, such as `DOUBLE` for `3.0D`.
 //! - A select item without an alias gets the name Spark gives it, such as `(a + 1)` and
 //!   `upper(s)`, where DataFusion would name it `a + Int64(1)` and `upper(t.s)`.
 //! - The fields of `struct(a, 1)` are named `a` and `col2`, as in Spark, not `c0` and `c1`.
@@ -19,11 +21,58 @@ use std::collections::HashSet;
 use std::ops::ControlFlow;
 
 use datafusion::sql::sqlparser::ast::{
-    Array, ArrayElemTypeDef, BinaryOperator, CastKind, DataType, Expr, Function, FunctionArg,
-    FunctionArgExpr, FunctionArguments, GroupByExpr, Ident, LimitClause, ObjectName, OrderByKind,
-    Query, Select, SelectItem, Statement, TableFactor, UnaryOperator, Value, VisitMut, VisitorMut,
-    WindowFrameBound, WindowType,
+    Array, ArrayElemTypeDef, BinaryOperator, CastKind, DataType, ExactNumberInfo, Expr, Function,
+    FunctionArg, FunctionArgExpr, FunctionArguments, GroupByExpr, Ident, LimitClause, ObjectName,
+    OrderByKind, Query, Select, SelectItem, Statement, TableFactor, UnaryOperator, Value, VisitMut,
+    VisitorMut, WindowFrameBound, WindowType,
 };
+
+/// The type suffixes of Spark's number literals, but for `L`, which sqlparser reads. `BD` comes
+/// before `D`, which it ends with.
+pub const NUMBER_SUFFIXES: [&str; 5] = ["BD", "D", "F", "S", "Y"];
+
+/// The number and the suffix of a literal such as `3.0D`, if it has one.
+fn split_suffix(literal: &str) -> Option<(&str, &str)> {
+    NUMBER_SUFFIXES
+        .iter()
+        .find_map(|s| literal.strip_suffix(s).map(|n| (n, *s)))
+}
+
+/// `literal` as a cast to the type of its suffix, if it has one.
+fn typed_number(literal: &str) -> Option<Expr> {
+    let (number, suffix) = split_suffix(literal)?;
+    let data_type = match suffix {
+        "BD" => decimal_type(number),
+        "D" => DataType::Double(ExactNumberInfo::None),
+        "F" => DataType::Float(ExactNumberInfo::None),
+        "S" => DataType::SmallInt(None),
+        _ => DataType::TinyInt(None),
+    };
+    // From a string, so that a decimal is not rounded to a double on the way.
+    Some(Expr::Cast {
+        kind: CastKind::Cast,
+        expr: Box::new(Expr::value(Value::SingleQuotedString(number.into()))),
+        data_type,
+        format: None,
+    })
+}
+
+/// The smallest decimal type that holds `number`, such as `DECIMAL(3, 2)` for `1.50`.
+fn decimal_type(number: &str) -> DataType {
+    let number = number.trim_start_matches('-').to_ascii_lowercase();
+    let (digits, exponent) = number.split_once('e').unwrap_or((&number, "0"));
+    let (whole, fraction) = digits.split_once('.').unwrap_or((digits, ""));
+    let exponent: i64 = exponent.parse().unwrap_or_default();
+    let all = format!("{whole}{fraction}");
+    let precision = all.trim_start_matches('0').len().max(1) as i64;
+    let scale = fraction.len() as i64 - exponent;
+    let (precision, scale) = if scale < 0 {
+        (precision - scale, 0)
+    } else {
+        (precision.max(scale), scale)
+    };
+    DataType::Decimal(ExactNumberInfo::PrecisionAndScale(precision as u64, scale))
+}
 
 /// Applies the rewrites in the module docs to `statement`.
 pub fn spark_semantics(statement: &mut Statement) {
@@ -153,6 +202,14 @@ impl VisitorMut for SparkRewriter {
     }
 
     fn post_visit_expr(&mut self, expr: &mut Expr) -> ControlFlow<()> {
+        if let Expr::Value(v) = expr {
+            if let Value::Number(n, false) = &v.value {
+                if let Some(typed) = typed_number(n) {
+                    *expr = typed;
+                    return ControlFlow::Continue(());
+                }
+            }
+        }
         if self.keep.contains(&(expr as *const Expr)) {
             return ControlFlow::Continue(());
         }
@@ -221,7 +278,7 @@ fn spark_map(f: &mut Function) {
 fn spark_name(e: &Expr) -> String {
     match e {
         Expr::Value(v) => match &v.value {
-            Value::Number(n, _) => n.clone(),
+            Value::Number(n, _) => split_suffix(n).map_or(n.as_str(), |(n, _)| n).to_string(),
             Value::SingleQuotedString(s) | Value::DoubleQuotedString(s) => s.clone(),
             Value::Boolean(b) => b.to_string(),
             Value::Null => "NULL".into(),
