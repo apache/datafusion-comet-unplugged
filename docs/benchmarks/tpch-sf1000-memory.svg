@@ -1,0 +1,35 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+-->
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 230" width="800" height="230" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Memory held by each executor</title>
+<desc>Average: Spark 54.0 GiB, Spark + Comet 15.4 GiB, Unplugged, staged 5.8 GiB, Unplugged, pipelined 4.3 GiB. Peak: Spark 59.0 GiB, Spark + Comet 30.2 GiB, Unplugged, staged 33.6 GiB, Unplugged, pipelined 11.9 GiB</desc>
+<text x="0" y="20" fill="#191919" font-size="18" font-weight="600">Memory held by each executor</text>
+<text x="0" y="42" fill="#666666" font-size="13">Same runs, out of the 64 GiB each executor was given. Lower is better.</text>
+<text x="148" y="107" text-anchor="end" fill="#191919" font-size="14">Spark</text>
+<text x="148" y="141" text-anchor="end" fill="#191919" font-size="14">Spark + Comet</text>
+<text x="148" y="175" text-anchor="end" fill="#191919" font-size="14">Unplugged, staged</text>
+<text x="148" y="209" text-anchor="end" fill="#191919" font-size="14">Unplugged, pipelined</text>
+<text x="160.0" y="76" fill="#666666" font-size="13">Average over the run</text>
+<path d="M160.0 92h199.2a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-199.2z" fill="#a3a3a3"/>
+<text x="371.2" y="107" fill="#191919" font-size="14" font-weight="600">54.0 GiB</text>
+<path d="M160.0 126h53.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-53.9z" fill="#a3a3a3"/>
+<text x="225.9" y="141" fill="#191919" font-size="14" font-weight="600">15.4 GiB</text>
+<path d="M160.0 160h17.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-17.9z" fill="#257de0"/>
+<text x="189.9" y="175" fill="#191919" font-size="14" font-weight="600">5.8 GiB</text>
+<path d="M160.0 194h12.1a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-12.1z" fill="#257de0"/>
+<text x="184.1" y="209" fill="#191919" font-size="14" font-weight="600">4.3 GiB</text>
+<path d="M160.0 86v134" stroke="#c2c2c2"/>
+<text x="500.0" y="76" fill="#666666" font-size="13">Peak</text>
+<path d="M500.0 92h218.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-218.0z" fill="#a3a3a3"/>
+<text x="730.0" y="107" fill="#191919" font-size="14" font-weight="600">59.0 GiB</text>
+<path d="M500.0 126h109.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-109.7z" fill="#a3a3a3"/>
+<text x="621.7" y="141" fill="#191919" font-size="14" font-weight="600">30.2 GiB</text>
+<path d="M500.0 160h122.5a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-122.5z" fill="#257de0"/>
+<text x="634.5" y="175" fill="#191919" font-size="14" font-weight="600">33.6 GiB</text>
+<path d="M500.0 194h40.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-40.7z" fill="#257de0"/>
+<text x="552.7" y="209" fill="#191919" font-size="14" font-weight="600">11.9 GiB</text>
+<path d="M500.0 86v134" stroke="#c2c2c2"/>
+</svg>

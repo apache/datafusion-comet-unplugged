@@ -39,7 +39,7 @@ Compared with the Comet plugin, the expected gains are:
   no data passed between the JVM and native code.
 - **A smaller deployment**: native binaries and no Spark installation.
 
-These are hypotheses that the project sets out to measure, not results yet.
+The first [benchmark results](#benchmarks) cover memory and speed. The rest is not measured yet.
 
 What it gives up:
 
@@ -56,6 +56,31 @@ matters more and the workload fits what it supports.
 [Apache DataFusion Ballista]: https://datafusion.apache.org/ballista/
 [datafusion-spark]: https://github.com/apache/datafusion-spark
 [Spark Connect]: https://spark.apache.org/docs/latest/spark-connect-overview.html
+
+## Benchmarks
+
+On queries derived from TPC-H at 1 TB, Comet Unplugged's executors held **62% less memory on average
+than Comet's** in its default staged mode, and **72% less** in
+[pipelined mode](docs/user-guide/pipelined-execution.md). Pipelined mode also cut peak memory by 61%.
+Staged mode's peak was slightly higher than Comet's, because of one query.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/tpch-sf1000-memory-dark.svg">
+  <img alt="Bar chart of memory held by each executor. Average: Spark 54.0 GiB, Spark with Comet 15.4, Unplugged staged 5.8, Unplugged pipelined 4.3. Peak: Spark 59.0 GiB, Spark with Comet 30.2, Unplugged staged 33.6, Unplugged pipelined 11.9" src="docs/benchmarks/tpch-sf1000-memory.svg">
+</picture>
+
+Both modes ran the 22 queries about 1.7 times as fast as Comet and 2.1 times as fast as Spark:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/benchmarks/tpch-sf1000-time-dark.svg">
+  <img alt="Bar chart of the time to run all 22 queries: Spark 61 minutes, Spark with Comet 51, Comet Unplugged 29 in both modes" src="docs/benchmarks/tpch-sf1000-time.svg">
+</picture>
+
+This is one benchmark on one small cluster. Memory is what the executors held, not the least they
+need, and Spark's mostly reflects its heap size. Pipelined mode ran with
+[a fix](https://github.com/apache/datafusion-ballista/pull/3088) that is not in Ballista 56.0.0.
+[TPC-H SF1000](docs/benchmarks/tpch-sf1000.md) has the setup, the results of each query, and where
+Comet is faster.
 
 ## Quick start
 
@@ -75,3 +100,4 @@ target/release/comet-sql -c "SELECT concat('a', 'b'), 7 / 2"
 - [Contributing](CONTRIBUTING.md): building, testing and license headers
 - [Compatibility](docs/README.md#compatibility): what works, and where results differ from Spark's
 - [User guide](docs/README.md#user-guide): running a cluster, pipelined execution and Spark Connect
+- [Benchmarks](docs/README.md#benchmarks): time and memory compared with Spark and Comet
