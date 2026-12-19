@@ -1,0 +1,25 @@
+<!--
+SPDX-License-Identifier: Apache-2.0
+SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+-->
+
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 210" width="800" height="210" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
+<title>Time to run all 22 queries</title>
+<desc>Spark 61 min, Spark + Comet 32 min, Unplugged, staged 29 min, Unplugged, pipelined 29 min</desc>
+<text x="0" y="20" fill="#191919" font-size="18" font-weight="600">Time to run all 22 queries</text>
+<text x="0" y="42" fill="#666666" font-size="13">1 TB of data, 2 executors of 16 cores and 64 GiB. Lower is better.</text>
+<text x="148" y="87" text-anchor="end" fill="#191919" font-size="14">Spark</text>
+<text x="148" y="121" text-anchor="end" fill="#191919" font-size="14">Spark + Comet</text>
+<text x="148" y="155" text-anchor="end" fill="#191919" font-size="14">Unplugged, staged</text>
+<text x="148" y="189" text-anchor="end" fill="#191919" font-size="14">Unplugged, pipelined</text>
+<path d="M160.0 72h558.0a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-558.0z" fill="#a3a3a3"/>
+<text x="730.0" y="87" fill="#191919" font-size="14" font-weight="600">61 min</text>
+<path d="M160.0 106h290.7a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-290.7z" fill="#a3a3a3"/>
+<text x="462.7" y="121" fill="#191919" font-size="14" font-weight="600">32 min</text>
+<path d="M160.0 140h263.6a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-263.6z" fill="#257de0"/>
+<text x="435.6" y="155" fill="#191919" font-size="14" font-weight="600">29 min</text>
+<path d="M160.0 174h264.9a4 4 0 0 1 4 4v12a4 4 0 0 1 -4 4h-264.9z" fill="#257de0"/>
+<text x="436.9" y="189" fill="#191919" font-size="14" font-weight="600">29 min</text>
+<path d="M160.0 66v134" stroke="#c2c2c2"/>
+</svg>

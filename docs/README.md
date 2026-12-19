@@ -25,3 +25,7 @@ The [roadmap](roadmap.md) says what comes next.
 - [Running](user-guide/running.md): the scheduler, executors, `comet-sql` and the Rust API
 - [Pipelined execution](user-guide/pipelined-execution.md)
 - [Spark Connect](user-guide/spark-connect.md): running PySpark against `comet-connect`
+
+## Benchmarks
+
+- [TPC-H SF1000](benchmarks/tpch-sf1000.md): time and memory compared with Spark and Comet

@@ -23,7 +23,7 @@ excludes = [
 ]
 
 [[rules]]
-extensions = ["md"]
+extensions = ["md", "svg"]
 style_out = "xml"
 
 [[rules]]
