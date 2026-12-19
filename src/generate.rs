@@ -256,7 +256,7 @@ fn stack_rows(
     scalar(functions, "make_array", structs)
 }
 
-/// The literal under the casts that [`crate::rewrite`] puts on integer literals.
+/// The literal under a cast, such as the one that widens a table function's integer arguments.
 fn unwrap_cast(e: Expr) -> Expr {
     match e {
         Expr::Cast(c) if matches!(*c.expr, Expr::Literal(..)) => *c.expr,

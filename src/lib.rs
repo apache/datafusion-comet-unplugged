@@ -16,13 +16,12 @@
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
 pub mod connect;
-pub mod dialect;
 pub mod functions;
 pub mod generate;
 pub mod logging;
 pub mod optimizer;
 pub mod planner;
-pub mod rewrite;
+pub mod sql;
 
 use std::collections::HashMap;
 use std::sync::Arc;

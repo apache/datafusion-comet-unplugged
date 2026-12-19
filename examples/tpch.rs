@@ -11,12 +11,11 @@ use std::path::PathBuf;
 use std::time::Instant;
 
 use clap::Parser;
-use comet_unplugged::dialect::parse_sql;
+use comet_unplugged::sql::{is_command, plan_sql, split_statements};
 use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::util::pretty::pretty_format_batches;
 use datafusion::error::{DataFusionError, Result};
 use datafusion::prelude::{ParquetReadOptions, SessionContext};
-use datafusion::sql::parser::Statement;
 use serde_json::{json, Value};
 
 const TABLES: [&str; 8] = [
@@ -122,10 +121,9 @@ async fn run_query(args: &Args, query: usize, iterations: &mut Vec<Value>) -> Re
 /// Runs every statement, and returns the rows of the query among them.
 async fn run_script(ctx: &SessionContext, sql: &str) -> Result<Vec<RecordBatch>> {
     let mut answer = vec![];
-    for statement in parse_sql(&ctx.state(), sql)? {
-        let is_query = matches!(&statement, Statement::Statement(s)
-            if matches!(s.as_ref(), datafusion::sql::sqlparser::ast::Statement::Query(_)));
-        let plan = ctx.state().statement_to_plan(statement).await?;
+    for statement in split_statements(sql)? {
+        let plan = plan_sql(&ctx.state(), statement).await?;
+        let is_query = !is_command(&plan);
         let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
         if is_query {
             answer = batches;

@@ -7,7 +7,7 @@
 use std::any::Any;
 use std::sync::Arc;
 
-use comet_unplugged::dialect::plan_sql;
+use comet_unplugged::sql::plan_sql;
 use comet_unplugged::{spark_session_config, spark_session_state};
 use datafusion::arrow::util::pretty::pretty_format_batches;
 use datafusion::error::Result;
@@ -24,7 +24,7 @@ async fn query(ctx: &SessionContext, sql: &str) -> Result<String> {
     Ok(pretty_format_batches(&batches)?.to_string())
 }
 
-/// [`query`], with the dialect and rewrites of [`plan_sql`].
+/// [`query`], planned by [`plan_sql`].
 async fn spark_query(ctx: &SessionContext, sql: impl AsRef<str>) -> Result<String> {
     let plan = plan_sql(&ctx.state(), sql.as_ref()).await?;
     let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
@@ -447,7 +447,7 @@ async fn number_suffixes_give_the_type() {
     assert!(spark_query(&ctx, "SELECT 3.0 D")
         .await
         .unwrap()
-        .contains("| d   |"));
+        .contains("| D   |"));
     assert!(spark_query(
         &ctx,
         "SELECT x FROM VALUES (1.5D), (2D) AS t(x) WHERE x > 1.6D"
@@ -455,4 +455,91 @@ async fn number_suffixes_give_the_type() {
     .await
     .unwrap()
     .contains("| 2.0 |"));
+}
+
+#[tokio::test]
+async fn recursive_ctes_run_until_a_step_is_empty() {
+    let ctx = context();
+    let sum = "WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 4) \
+               SELECT count(*) AS c, sum(n) AS s FROM r";
+    assert_eq!(
+        spark_query(&ctx, sum).await.unwrap(),
+        table(&[
+            "+---+----+",
+            "| c | s  |",
+            "+---+----+",
+            "| 4 | 10 |",
+            "+---+----+"
+        ])
+    );
+    // Not recursive, in a WITH RECURSIVE.
+    let plain = "WITH RECURSIVE a AS (SELECT 1 AS n UNION ALL SELECT 2), b AS (SELECT n FROM a) \
+                 SELECT sum(n) AS s FROM b";
+    assert!(spark_query(&ctx, plain).await.unwrap().contains("| 3 |"));
+}
+
+#[tokio::test]
+async fn what_is_not_planned_as_in_spark_is_an_error() {
+    let ctx = context();
+    spark_query(&ctx, "CREATE TABLE t AS SELECT 1 AS a")
+        .await
+        .unwrap();
+    for sql in [
+        // DataFusion would return every row.
+        "SELECT a FROM t TABLESAMPLE (1 PERCENT)",
+        // DataFusion would plan these as semi and anti joins.
+        "SELECT a FROM t EXCEPT ALL SELECT a FROM t",
+        // One array instead of rows.
+        "SELECT stack(2, 1, 2)",
+    ] {
+        let err = spark_query(&ctx, sql).await.unwrap_err().to_string();
+        assert!(err.contains("not supported"), "{sql}: {err}");
+    }
+}
+
+#[tokio::test]
+async fn datafusion_statements_still_work() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.csv");
+    std::fs::write(&path, "a\n1\n2\n").unwrap();
+    let ctx = context();
+    let create = format!(
+        "CREATE EXTERNAL TABLE t (a INT) STORED AS CSV LOCATION '{}' \
+         OPTIONS ('format.has_header' 'true')",
+        path.display()
+    );
+    spark_query(&ctx, &create).await.unwrap();
+    let sum = spark_query(&ctx, "SELECT sum(a) AS s FROM t")
+        .await
+        .unwrap();
+    assert!(sum.contains("| 3 |"), "{sum}");
+}
+
+#[tokio::test]
+async fn strings_and_decimals_are_read_as_spark_does() {
+    let ctx = context();
+    assert_eq!(
+        spark_query(
+            &ctx,
+            "SELECT 'it''s' AS a, 'a' 'b' AS b, 'a\\tb' = 'a\tb' AS c, 1.5 + 1.5 AS d"
+        )
+        .await
+        .unwrap(),
+        table(&[
+            "+------+----+------+-----+",
+            "| a    | b  | c    | d   |",
+            "+------+----+------+-----+",
+            "| it's | ab | true | 3.0 |",
+            "+------+----+------+-----+",
+        ])
+    );
+}
+
+#[tokio::test]
+async fn rint_takes_decimals() {
+    let ctx = context();
+    let rows = spark_query(&ctx, "SELECT rint(2.5) AS a, rint(3.5D) AS b, rint(7) AS c")
+        .await
+        .unwrap();
+    assert!(rows.contains("| 2.0 | 4.0 | 7.0 |"), "{rows}");
 }

@@ -39,7 +39,7 @@ use super::proto::relation::RelType;
 use super::proto::{self, Expression, Relation};
 use super::select::Item;
 use super::types::{arrow_type, parse_type_string};
-use crate::dialect::plan_sql;
+use crate::sql::{plan_expr, plan_sql};
 
 pub struct Planner {
     pub(super) ctx: SessionContext,
@@ -680,7 +680,7 @@ impl Planner {
             ExprType::CallFunction(f) => {
                 self.function(&f.function_name, &f.arguments, false, schema)
             }
-            ExprType::ExpressionString(s) => self.state.create_logical_expr(&s.expression, schema),
+            ExprType::ExpressionString(s) => plan_expr(&self.state, &s.expression, schema),
             ExprType::Alias(a) => {
                 let [name] = a.name.as_slice() else {
                     return not_impl("multi-part aliases");

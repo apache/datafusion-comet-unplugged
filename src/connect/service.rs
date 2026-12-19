@@ -11,7 +11,6 @@ use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::ipc::writer::StreamWriter;
 use datafusion::catalog::view::ViewTable;
 use datafusion::error::{DataFusionError, Result};
-use datafusion::logical_expr::LogicalPlan;
 use datafusion::physical_plan::displayable;
 use datafusion::prelude::{DataFrame, SessionContext};
 use futures::{Stream, StreamExt};
@@ -37,7 +36,7 @@ use super::proto::*;
 use super::show::show_string;
 use super::types::{client_schema, spark_schema, to_client_batch, tree_string};
 use super::write;
-use crate::dialect::plan_sql;
+use crate::sql::{is_command, plan_sql};
 
 /// The Spark version reported to clients: the one whose Spark Connect protocol this implements.
 const SPARK_VERSION: &str = "4.1.1";
@@ -413,16 +412,6 @@ impl SparkConnectServer {
 }
 
 /// Whether Spark would run `plan` eagerly when `spark.sql` is called.
-fn is_command(plan: &LogicalPlan) -> bool {
-    matches!(
-        plan,
-        LogicalPlan::Ddl(_)
-            | LogicalPlan::Statement(_)
-            | LogicalPlan::Dml(_)
-            | LogicalPlan::Copy(_)
-    )
-}
-
 fn unsupported(what: &str) -> Status {
     spark_status(
         &["java.lang.UnsupportedOperationException"],
