@@ -42,12 +42,36 @@ data between stages without writing it to disk.
   below Comet's. Pipelined's peak was below Comet's in every query.
 - **Unplugged is not faster everywhere.** Comet was faster than staged on q3, q5, q10, q13, q20 and
   q22, and faster than pipelined on q3, q5, q10 and q18.
-- **Comet is slowed by q21**, which took 923 s, 30% of its total. In a separate single run with
-  Comet's sort-merge join with a join filter turned off, q21 took 243 s.
+- **Comet is slowed by q21**, which took 923 s, 30% of its total. One setting avoids most of that: see
+  [Comet and q21](#comet-and-q21).
+- **Comet shuffled with lz4**, its default, while Spark and Ballista used zstd. That sends more data
+  over this cluster's slow network, so Comet's times here are worse than they would be with zstd.
 - **Pipelined needs a fix that Ballista 56.0.0 does not have**
   ([apache/datafusion-ballista#3088](https://github.com/apache/datafusion-ballista/pull/3088)).
   Without it, q10 failed and q22 took 2,462 s on this data. Files that do not store strings as
   `Utf8View` are not affected. Staged ran on the released Ballista.
+
+## Comet and q21
+
+q21 joins `lineitem` to itself with the extra condition that the suppliers differ. Comet runs this as
+a sort-merge join with a join filter, which is slow on this query. DataFusion has an open issue for a
+known cause, [apache/datafusion#25923](https://github.com/apache/datafusion/issues/25923), but that
+may not explain all of it.
+
+This setting makes Comet leave sort-merge joins that have a join filter to Spark. Comet still runs the
+rest of the query:
+
+```
+spark.comet.exec.sortMergeJoinWithJoinFilter.enabled=false
+```
+
+| q21 | Seconds |
+|---|---:|
+| Spark | 324.9 |
+| Spark + Comet, default | 922.9 |
+| Spark + Comet, setting turned off (1 run) | 243 |
+
+The charts and the other tables on this page use Comet's default. The setting was only tested on q21.
 
 ## Setup
 
