@@ -103,6 +103,7 @@ planner, which can plan some of the same syntax with another meaning.
 | `LIKE`, `ILIKE`, `RLIKE` | Same as Spark |  |
 | `LIKE ANY` | Same as Spark |  |
 | `::` casts | Same as Spark |  |
+| Casts as functions `int(x)` | Same as Spark |  |
 | Lambdas | Missing | no function `transform` |
 | Array index and map key `a[0]`, `m['k']` | Same as Spark |  |
 | Struct field `s.a` | Same as Spark |  |

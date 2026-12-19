@@ -197,6 +197,7 @@ FEATURES = {
             "`LIKE`, `ILIKE`, `RLIKE`": ["SELECT 'Ab' LIKE 'A%', 'Ab' ILIKE 'a%', 'Ab' RLIKE '^A'"],
             "`LIKE ANY`": ["SELECT 'Ab' LIKE ANY ('A%', 'z')"],
             "`::` casts": ["SELECT '1'::int"],
+            "Casts as functions `int(x)`": ["SELECT int('1'), double(2), date('2024-01-31'), string(4)"],
             "Lambdas": ["SELECT transform(array(1, 2), x -> x + 1)"],
             "Array index and map key `a[0]`, `m['k']`": ["SELECT xs[0], m['a'] FROM nested WHERE id = 1"],
             "Struct field `s.a`": ["SELECT s.a FROM nested"],

@@ -26,8 +26,8 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
 | [Collection](#collection) | 1 | 2 | 1 |  | 1 | 1 | 6 |
 | [Conditional](#conditional) | 9 |  |  |  |  | 2 | 11 |
-| [Conversion](#conversion) | 1 |  |  |  |  | 13 | 14 |
-| [Date and time](#date-and-time) | 11 | 5 | 6 | 2 | 21 | 30 | 75 |
+| [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
+| [Date and time](#date-and-time) | 16 | 5 | 6 | 2 | 16 | 30 | 75 |
 | [Generator](#generator) |  | 6 |  |  | 1 | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 1 | 1 |  | 1 |  | 4 | 7 |
@@ -43,7 +43,7 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 220 | 44 | 16 | 4 | 54 | 177 | 515 |
+| **All** | 237 | 44 | 16 | 4 | 50 | 164 | 515 |
 
 ## Aggregate
 
@@ -119,14 +119,15 @@ Missing: `nullifzero`, `zeroifnull`
 
 ## Conversion
 
-Same as Spark: `cast`
+Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double`, `float`, `int`, `smallint`, `string`, `timestamp`, `tinyint`
 
-Missing: `bigint`, `binary`, `boolean`, `date`, `decimal`, `double`, `float`, `int`, `smallint`, `string`, `time`, `timestamp`, `tinyint`
-
+| Function | Status | Details |
+|---|---|---|
+| `time` | Fails | Arrow type Time64(µs) has no Spark type |
 
 ## Date and time
 
-Same as Spark: `current_date`, `date_diff`, `date_from_unix_date`, `datediff`, `dayofweek`, `make_date`, `make_dt_interval`, `monthname`, `next_day`, `timestamp_micros`, `trunc`
+Same as Spark: `current_date`, `date_diff`, `date_from_unix_date`, `datediff`, `dayname`, `dayofweek`, `make_date`, `make_dt_interval`, `monthname`, `next_day`, `timestamp_micros`, `trunc`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`
 
 Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`, `dayofyear`, `localtimestamp`, `make_timestamp`, `make_timestamp_ltz`, `make_timestamp_ntz`, `make_ym_interval`, `month`, `months_between`, `quarter`, `time_diff`, `timestamp_millis`, `timestamp_seconds`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `try_make_interval`, `try_make_timestamp`, `try_make_timestamp_ltz`, `try_make_timestamp_ntz`, `try_to_date`, `try_to_time`, `try_to_timestamp`, `unix_timestamp`, `weekofyear`, `year`
 
@@ -142,7 +143,6 @@ Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`,
 | `date_trunc` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `dateadd` | Fails | Failed to coerce arguments to satisfy a call to 'date\_add' function: coercion from Utf8, Int32 to the signature OneOf(Exact(Date32, Int8)... |
 | `datepart` | Partly | 3 of 8 examples. Different result: `1`, Spark gives `1.000001` |
-| `dayname` | Fails | no function `date` |
 | `extract` | Partly | 3 of 11 examples. Different result: `1`, Spark gives `1.000001` |
 | `from_unixtime` | Different result | `1970-01-01T00:00:00`, Spark gives `1970-01-01 00:00:00` |
 | `from_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
@@ -159,10 +159,6 @@ Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`,
 | `to_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `to_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `to_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
-| `unix_date` | Fails | no function `date` |
-| `unix_micros` | Fails | no function `timestamp` |
-| `unix_millis` | Fails | no function `timestamp` |
-| `unix_seconds` | Fails | no function `timestamp` |
 | `weekday` | Fails | Function 'weekday' requires Date, but received String (DataType: Utf8).. |
 | `window` | Fails | Cannot resolve column `window.start`. Available columns: tab.a, tab.b |
 | `window_time` | Fails | Cannot resolve column `window`. Available columns: tab.a, tab.b |
