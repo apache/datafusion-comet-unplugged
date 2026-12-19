@@ -3,6 +3,7 @@ SPDX-License-Identifier: Apache-2.0
 SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 -->
+
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 800 230" width="800" height="230" role="img" font-family="system-ui, -apple-system, 'Segoe UI', sans-serif">
 <title>Memory held by each executor</title>
 <desc>Average: Spark 54.0 GiB, Spark + Comet 15.4 GiB, Unplugged, staged 5.8 GiB, Unplugged, pipelined 4.3 GiB. Peak: Spark 59.0 GiB, Spark + Comet 30.2 GiB, Unplugged, staged 33.6 GiB, Unplugged, pipelined 11.9 GiB</desc>
