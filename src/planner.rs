@@ -24,7 +24,8 @@ use crate::functions::{array_item, checked_arithmetic, Arithmetic};
 pub struct SparkOperatorPlanner;
 
 impl ExprPlanner for SparkOperatorPlanner {
-    /// `+`, `-` and `*` of integers, which DataFusion wraps on overflow whatever the ANSI mode.
+    /// `+`, `-` and `*` of integers, which DataFusion wraps on overflow whatever the ANSI mode, and
+    /// `%`, for which a zero divisor is an error in ANSI mode, and gives NULL without it.
     fn plan_binary_op(
         &self,
         expr: RawBinaryExpr,
@@ -34,6 +35,22 @@ impl ExprPlanner for SparkOperatorPlanner {
             BinaryOperator::Plus => Arithmetic::Add,
             BinaryOperator::Minus => Arithmetic::Subtract,
             BinaryOperator::Multiply => Arithmetic::Multiply,
+            BinaryOperator::Modulo => {
+                // Arrow has Spark's type for the remainder of decimals, and the function does not.
+                let applies = |t: &DataType| t.is_signed_integer() || t.is_floating();
+                return Ok(
+                    if applies(&expr.left.get_type(schema)?)
+                        && applies(&expr.right.get_type(schema)?)
+                    {
+                        let args = vec![expr.left, expr.right];
+                        PlannerResult::Planned(
+                            datafusion_spark::function::math::modulus().call(args),
+                        )
+                    } else {
+                        PlannerResult::Original(expr)
+                    },
+                );
+            }
             _ => return Ok(PlannerResult::Original(expr)),
         };
         let left = expr.left.get_type(schema)?;

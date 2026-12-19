@@ -16,7 +16,7 @@ Measured with datafusion-spark 56.1.0, DataFusion 56.0.0 and Ballista 56.0.0, ag
 
 | | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Functions](functions.md) | 237 | 44 | 16 | 4 | 50 | 164 | 515 |
+| [Functions](functions.md) | 239 | 44 | 16 | 4 | 49 | 163 | 515 |
 | [SQL syntax](sql.md) | 55 |  | 1 | 1 | 16 | 3 | 76 |
 | [Types and casts](types.md) | 32 |  |  | 3 | 4 | 1 | 40 |
 | [Spark Connect](spark-connect.md) | 36 |  | 1 | 1 | 19 |  | 57 |
@@ -27,30 +27,30 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 
 | Tests | Pass | Total | |
 |---|---|---|---|
-| `expressions/aggregate` | 163 | 551 | 30% |
-| `expressions/array` | 403 | 1055 | 38% |
+| `expressions/aggregate` | 164 | 551 | 30% |
+| `expressions/array` | 423 | 1055 | 40% |
 | `expressions/bitwise` | 18 | 18 | 100% |
 | `expressions/cast` | 146 | 321 | 45% |
-| `expressions/conditional` | 129 | 214 | 60% |
+| `expressions/conditional` | 144 | 214 | 67% |
 | `expressions/csv` | 0 | 19 | 0% |
 | `expressions/datetime` | 202 | 766 | 26% |
 | `expressions/decimal` | 24 | 42 | 57% |
 | `expressions/hash` | 30 | 32 | 94% |
 | `expressions/json` | 8 | 11 | 73% |
-| `expressions/map` | 92 | 292 | 32% |
-| `expressions/math` | 222 | 309 | 72% |
+| `expressions/map` | 136 | 292 | 47% |
+| `expressions/math` | 239 | 309 | 77% |
 | `expressions/misc` | 18 | 103 | 17% |
-| `expressions/string` | 369 | 750 | 49% |
+| `expressions/string` | 380 | 750 | 51% |
 | `expressions/struct` | 9 | 28 | 32% |
 | `expressions/url` | 100 | 115 | 87% |
 | `expressions/window` | 24 | 24 | 100% |
 | `expressions/xml` | 0 | 4 | 0% |
 | `expressions/xpath` | 0 | 6 | 0% |
-| `float_semantics` | 45 | 390 | 12% |
+| `float_semantics` | 321 | 390 | 82% |
 | `join` | 54 | 56 | 96% |
-| `operators` | 56 | 92 | 61% |
-| `windows` | 122 | 199 | 61% |
-| **All** | 2234 | 5397 | 41% |
+| `operators` | 57 | 92 | 62% |
+| `windows` | 127 | 199 | 64% |
+| **All** | 2624 | 5397 | 49% |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->
 

@@ -121,7 +121,7 @@
    6
   ],
   "expressions/aggregate/min_max_floating_point.sql": [
-   0,
+   1,
    5
   ],
   "expressions/aggregate/min_max_struct.sql": [
@@ -417,7 +417,7 @@
    33
   ],
   "expressions/array/arrays_overlap.sql": [
-   16,
+   18,
    39
   ],
   "expressions/array/arrays_zip.sql": [
@@ -441,11 +441,11 @@
    22
   ],
   "expressions/array/element_at.sql": [
-   0,
+   1,
    3
   ],
   "expressions/array/element_at_ansi.sql": [
-   0,
+   11,
    14
   ],
   "expressions/array/exists.sql": [
@@ -569,7 +569,7 @@
    11
   ],
   "expressions/array/try_element_at.sql": [
-   0,
+   6,
    6
   ],
   "expressions/array/zip_with.sql": [
@@ -749,7 +749,7 @@
    6
   ],
   "expressions/conditional/float_comparisons.sql": [
-   9,
+   24,
    28
   ],
   "expressions/conditional/if_expr.sql": [
@@ -1401,7 +1401,7 @@
    4
   ],
   "expressions/map/element_at_map.sql": [
-   0,
+   17,
    21
   ],
   "expressions/map/element_at_map_ansi.sql": [
@@ -1425,7 +1425,7 @@
    6
   ],
   "expressions/map/map_builders_float_key_gate.sql": [
-   8,
+   12,
    15
   ],
   "expressions/map/map_builders_float_key_gate_legacy.sql": [
@@ -1449,7 +1449,7 @@
    12
   ],
   "expressions/map/map_entries.sql": [
-   4,
+   5,
    6
   ],
   "expressions/map/map_extract_nested.sql": [
@@ -1489,7 +1489,7 @@
    1
   ],
   "expressions/map/map_lookup_folded_literal.sql": [
-   0,
+   1,
    3
   ],
   "expressions/map/map_lookup_folded_literal_collation.sql": [
@@ -1497,11 +1497,11 @@
    2
   ],
   "expressions/map/map_lookup_shared_subexpression.sql": [
-   17,
+   33,
    45
   ],
   "expressions/map/map_lookup_shared_subexpression_decimal.sql": [
-   2,
+   4,
    5
   ],
   "expressions/map/map_lookup_shared_subexpression_interpreted.sql": [
@@ -1509,11 +1509,11 @@
    6
   ],
   "expressions/map/map_lookup_shared_subexpression_operators.sql": [
-   4,
+   6,
    9
   ],
   "expressions/map/map_lookup_shared_subexpression_repeated.sql": [
-   1,
+   2,
    8
   ],
   "expressions/map/map_null_short_circuit.sql": [
@@ -1601,7 +1601,7 @@
    14
   ],
   "expressions/math/arithmetic_ansi.sql": [
-   29,
+   45,
    46
   ],
   "expressions/math/arithmetic_try.sql": [
@@ -1733,7 +1733,7 @@
    2
   ],
   "expressions/math/nan_divisor.sql": [
-   3,
+   4,
    5
   ],
   "expressions/math/nanvl.sql": [
@@ -2001,7 +2001,7 @@
    2
   ],
   "expressions/string/left.sql": [
-   9,
+   14,
    16
   ],
   "expressions/string/length.sql": [
@@ -2101,7 +2101,7 @@
    2
   ],
   "expressions/string/right.sql": [
-   11,
+   17,
    17
   ],
   "expressions/string/rlike_auto_native.sql": [
@@ -2385,7 +2385,7 @@
    1
   ],
   "float_semantics/aggregates.sql": [
-   0,
+   2,
    22
   ],
   "float_semantics/aggregates_mode.sql": [
@@ -2393,27 +2393,27 @@
    2
   ],
   "float_semantics/comparison.sql": [
-   14,
+   112,
    112
   ],
   "float_semantics/comparison_joins.sql": [
-   0,
+   56,
    56
   ],
   "float_semantics/comparison_nested.sql": [
-   0,
+   56,
    56
   ],
   "float_semantics/expressions.sql": [
-   29,
+   31,
    60
   ],
   "float_semantics/keys.sql": [
-   2,
+   30,
    40
   ],
   "float_semantics/literal_comparison.sql": [
-   0,
+   34,
    42
   ],
   "join/anti_join.sql": [
@@ -2469,15 +2469,15 @@
    14
   ],
   "operators/topk_later_key_ansi.sql": [
-   31,
+   32,
    54
   ],
   "windows/nested_float_order_keys.sql": [
-   5,
+   7,
    12
   ],
   "windows/nested_float_order_keys_strict.sql": [
-   9,
+   12,
    20
   ],
   "windows/nested_null_range_frame.sql": [
@@ -2850,7 +2850,7 @@
   "div": "partly",
   "double": "same",
   "e": "missing",
-  "element_at": "fails",
+  "element_at": "same",
   "elt": "same",
   "encode": "same",
   "endswith": "partly",
@@ -3152,7 +3152,7 @@
   "try_aes_decrypt": "missing",
   "try_avg": "missing",
   "try_divide": "missing",
-  "try_element_at": "missing",
+  "try_element_at": "same",
   "try_make_interval": "missing",
   "try_make_timestamp": "missing",
   "try_make_timestamp_ltz": "missing",

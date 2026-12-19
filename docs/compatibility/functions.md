@@ -9,8 +9,8 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 The built-in functions of Spark 4.1 and their aliases, checked with the examples in Spark's
 documentation. [Spark coverage](README.md) says what the statuses mean.
 
-Functions are resolved by name. Those of datafusion-spark come first, then the ones this project adds
-in `src/functions.rs`, then DataFusion's when it has a function of that name. DataFusion's other names
+Functions are resolved by name. The ones in this project's `src/functions.rs` come first, then those of
+datafusion-spark, then DataFusion's when it has a function of that name. DataFusion's other names
 for a function that datafusion-spark implements are not available, such as `array_has` and `list_has`
 for `array_contains`, or `datetrunc` for `date_trunc`.
 
@@ -24,7 +24,7 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Array](#array) | 18 | 1 | 1 |  | 1 | 4 | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
-| [Collection](#collection) | 1 | 2 | 1 |  | 1 | 1 | 6 |
+| [Collection](#collection) | 3 | 2 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 9 |  |  |  |  | 2 | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
 | [Date and time](#date-and-time) | 16 | 5 | 6 | 2 | 16 | 30 | 75 |
@@ -43,7 +43,7 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 237 | 44 | 16 | 4 | 50 | 164 | 515 |
+| **All** | 239 | 44 | 16 | 4 | 49 | 163 | 515 |
 
 ## Aggregate
 
@@ -99,15 +99,12 @@ Missing: `from_csv`, `schema_of_csv`, `to_csv`
 
 ## Collection
 
-Same as Spark: `size`
-
-Missing: `try_element_at`
+Same as Spark: `element_at`, `size`, `try_element_at`
 
 | Function | Status | Details |
 |---|---|---|
 | `cardinality` | Different type | `decimal(20,0)`, Spark gives `int` |
 | `concat` | Partly | 1 of 2 examples. Different result: `[1, 2, 3][4, 5][6]`, Spark gives `[1, 2, 3, 4, 5, 6]` |
-| `element_at` | Fails | Execution error: Function 'map\_extract' user-defined coercion failed with: Error during planning: Expected a Map type, got List(Int32, fi... |
 | `reverse` | Partly | 1 of 2 examples. Different result: `]3 ,4 ,1 ,2[`, Spark gives `[3, 4, 1, 2]` |
 
 ## Conditional
