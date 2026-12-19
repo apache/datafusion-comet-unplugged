@@ -21,6 +21,7 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   upstream's, so that `cargo fmt` leaves the copied code as it is.
 - `+`, `-`, `*`, `/` and `%` are offered to the session's `ExprPlanner`s first, and `array[index]` calls
   `spark_array_item` if the session has it. This is how ANSI mode's overflow and index checks apply.
+- `-x` calls `negative` if the session has it, which checks for overflow.
 - `WITH RECURSIVE` is planned.
 - `'it''s'` is a string with a quote in it, as in Spark 4.1.
 - Columns without an alias have Spark's names, such as `count(1)` and `(1 + 2)`.

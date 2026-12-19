@@ -2,25 +2,27 @@
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
-//! Spark functions that datafusion-spark does not have yet.
+//! Spark functions that datafusion-spark does not have yet, or whose answers differ from Spark's.
 
 use std::sync::Arc;
 
 use datafusion::arrow::array::{
-    Array, ArrayRef, Float64Array, GenericListArray, Int64Array, NullArray, OffsetSizeTrait,
-    UInt64Builder,
+    Array, ArrayRef, AsArray, Float64Array, GenericListArray, Int64Array, NullArray,
+    OffsetSizeTrait, UInt64Builder,
 };
 use datafusion::arrow::compute;
 use datafusion::arrow::compute::kernels::numeric::{
     add, add_wrapping, mul, mul_wrapping, sub, sub_wrapping,
 };
-use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
+use datafusion::arrow::datatypes::{DataType, Field, FieldRef, Float32Type, Float64Type};
 use datafusion::arrow::error::ArrowError;
 use datafusion::common::cast::{
     as_boolean_array, as_int64_array, as_large_list_array, as_list_array,
 };
 use datafusion::common::types::{logical_float64, NativeType};
+use datafusion::common::utils::take_function_args;
 use datafusion::common::{exec_err, plan_err, DataFusionError, Result, ScalarValue};
+use datafusion::logical_expr::binary::comparison_coercion;
 use datafusion::logical_expr::{
     Coercion, ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl,
     Signature, TypeSignature, TypeSignatureClass, Volatility,
@@ -36,6 +38,11 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         Arc::new(ScalarUDF::new_from_impl(RaiseError::new())),
         Arc::new(ScalarUDF::new_from_impl(Base64::new())),
         Arc::new(ScalarUDF::new_from_impl(Rint::new())),
+        Arc::new(ScalarUDF::new_from_impl(Negative::new())),
+        Arc::new(ScalarUDF::new_from_impl(ElementAt::new(false))),
+        Arc::new(ScalarUDF::new_from_impl(ElementAt::new(true))),
+        Arc::new(ScalarUDF::new_from_impl(LeftRight::new(false))),
+        Arc::new(ScalarUDF::new_from_impl(LeftRight::new(true))),
         checked_arithmetic(Arithmetic::Add),
         checked_arithmetic(Arithmetic::Subtract),
         checked_arithmetic(Arithmetic::Multiply),
@@ -85,19 +92,29 @@ impl ScalarUDFImpl for ArrayItem {
         let indexes = args.args[1].to_array(args.number_rows)?;
         let indexes = compute::cast(&indexes, &DataType::Int64)?;
         let indexes = as_int64_array(&indexes)?;
+        let position = |index: i64, len: usize| match usize::try_from(index) {
+            Ok(i) if i < len => Ok(Some(i)),
+            _ if ansi => exec_err!(
+                "[INVALID_ARRAY_INDEX] The index {index} is out of bounds. The array has {len} \
+                 elements. Use the SQL function `get()` to tolerate accessing element at \
+                 invalid index and return NULL instead. SQLSTATE: 22003"
+            ),
+            _ => Ok(None),
+        };
         let items = if let DataType::LargeList(_) = arrays.data_type() {
-            take_items(as_large_list_array(&arrays)?, indexes, ansi)?
+            take_items(as_large_list_array(&arrays)?, indexes, position)?
         } else {
-            take_items(as_list_array(&arrays)?, indexes, ansi)?
+            take_items(as_list_array(&arrays)?, indexes, position)?
         };
         Ok(ColumnarValue::Array(items))
     }
 }
 
+/// The item of each array that `position` gives for its index and the array's length.
 fn take_items<O: OffsetSizeTrait>(
     arrays: &GenericListArray<O>,
     indexes: &Int64Array,
-    ansi: bool,
+    position: impl Fn(i64, usize) -> Result<Option<usize>>,
 ) -> Result<ArrayRef> {
     let offsets = arrays.value_offsets();
     let mut positions = UInt64Builder::with_capacity(arrays.len());
@@ -108,18 +125,8 @@ fn take_items<O: OffsetSizeTrait>(
         }
         let start = offsets[row].as_usize();
         let len = offsets[row + 1].as_usize() - start;
-        let index = indexes.value(row);
-        match usize::try_from(index) {
-            Ok(i) if i < len => positions.append_value((start + i) as u64),
-            _ if ansi => {
-                return exec_err!(
-                    "[INVALID_ARRAY_INDEX] The index {index} is out of bounds. The array has {len} \
-                     elements. Use the SQL function `get()` to tolerate accessing element at \
-                     invalid index and return NULL instead. SQLSTATE: 22003"
-                )
-            }
-            _ => positions.append_null(),
-        }
+        let item = position(indexes.value(row), len)?;
+        positions.append_option(item.map(|i| (start + i) as u64));
     }
     Ok(compute::take(arrays.values(), &positions.finish(), None)?)
 }
@@ -503,5 +510,262 @@ impl ScalarUDFImpl for Rint {
 
     fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
         self.spark.invoke_with_args(args)
+    }
+}
+
+/// datafusion-spark's `negative`, for which `-NaN` is the same `NaN`. Arrow compares and groups
+/// floats by their bits, sign included, and every `NaN` is equal in Spark.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct Negative {
+    spark: ScalarUDF,
+}
+
+impl Negative {
+    fn new() -> Self {
+        Self {
+            spark: datafusion_spark::function::math::negative()
+                .as_ref()
+                .clone(),
+        }
+    }
+}
+
+impl ScalarUDFImpl for Negative {
+    fn name(&self) -> &str {
+        "negative"
+    }
+
+    fn signature(&self) -> &Signature {
+        self.spark.signature()
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        self.spark.return_type(arg_types)
+    }
+
+    fn return_field_from_args(&self, args: ReturnFieldArgs<'_>) -> Result<FieldRef> {
+        self.spark.return_field_from_args(args)
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        Ok(match self.spark.invoke_with_args(args)? {
+            ColumnarValue::Scalar(ScalarValue::Float32(Some(x))) if x.is_nan() => {
+                ColumnarValue::Scalar(ScalarValue::from(f32::NAN))
+            }
+            ColumnarValue::Scalar(ScalarValue::Float64(Some(x))) if x.is_nan() => {
+                ColumnarValue::Scalar(ScalarValue::from(f64::NAN))
+            }
+            ColumnarValue::Array(array) => ColumnarValue::Array(match array.data_type() {
+                DataType::Float32 => Arc::new(
+                    array
+                        .as_primitive::<Float32Type>()
+                        .unary::<_, Float32Type>(|x| if x.is_nan() { f32::NAN } else { x }),
+                ),
+                DataType::Float64 => Arc::new(
+                    array
+                        .as_primitive::<Float64Type>()
+                        .unary::<_, Float64Type>(|x| if x.is_nan() { f64::NAN } else { x }),
+                ),
+                _ => array,
+            }),
+            other => other,
+        })
+    }
+}
+
+/// Spark's `element_at` and `try_element_at`: the value of a key in a map, or the item of an array,
+/// counting from 1, or from the end when the index is negative. In DataFusion `element_at` is
+/// another name of `map_extract`, which returns an array of the value, and takes no arrays.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct ElementAt {
+    /// `try_element_at`, which returns NULL for an index out of bounds in ANSI mode too.
+    tolerant: bool,
+    signature: Signature,
+    map_extract: ScalarUDF,
+}
+
+impl ElementAt {
+    fn new(tolerant: bool) -> Self {
+        Self {
+            tolerant,
+            signature: Signature::user_defined(Volatility::Immutable),
+            map_extract: datafusion::functions_nested::map_extract::map_extract_udf()
+                .as_ref()
+                .clone(),
+        }
+    }
+}
+
+impl ScalarUDFImpl for ElementAt {
+    fn name(&self) -> &str {
+        if self.tolerant {
+            "try_element_at"
+        } else {
+            "element_at"
+        }
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        let [collection, key] = take_function_args(self.name(), arg_types)?;
+        match collection {
+            DataType::List(_) | DataType::LargeList(_) | DataType::FixedSizeList(..) => {
+                if !key.is_integer() {
+                    return plan_err!(
+                        "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] The index of {} must be an \
+                         integer, not {key}",
+                        self.name()
+                    );
+                }
+                let collection = match collection {
+                    DataType::FixedSizeList(item, _) => DataType::List(Arc::clone(item)),
+                    other => other.clone(),
+                };
+                Ok(vec![collection, DataType::Int64])
+            }
+            DataType::Map(entries, sorted) => {
+                let DataType::Struct(fields) = entries.data_type() else {
+                    return plan_err!("a map without entries: {collection}");
+                };
+                let map_key = fields[0].data_type();
+                let same_kind = key.is_null()
+                    || (map_key.is_string() && key.is_string())
+                    || (map_key.is_numeric() && key.is_numeric())
+                    || map_key.equals_datatype(key);
+                let common = if key.is_null() || map_key.is_string() {
+                    Some(map_key.clone())
+                } else {
+                    comparison_coercion(map_key, key)
+                };
+                let (true, Some(common)) = (same_kind, common) else {
+                    return plan_err!(
+                        "[DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] The key of {} must be of \
+                         the type of the map's keys, {map_key}, not {key}",
+                        self.name()
+                    );
+                };
+                let key_field = fields[0].as_ref().clone().with_data_type(common.clone());
+                let fields = vec![Arc::new(key_field), Arc::clone(&fields[1])];
+                let entries = entries
+                    .as_ref()
+                    .clone()
+                    .with_data_type(DataType::Struct(fields.into()));
+                Ok(vec![DataType::Map(Arc::new(entries), *sorted), common])
+            }
+            other => plan_err!(
+                "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] {} takes an array or a map, not {other}",
+                self.name()
+            ),
+        }
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        match &arg_types[0] {
+            DataType::List(item) | DataType::LargeList(item) => Ok(item.data_type().clone()),
+            map => match self
+                .map_extract
+                .return_type(&[map.clone(), arg_types[1].clone()])?
+            {
+                DataType::List(value) => Ok(value.data_type().clone()),
+                other => Ok(other),
+            },
+        }
+    }
+
+    fn invoke_with_args(&self, mut args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let ansi = args.config_options.execution.enable_ansi_mode && !self.tolerant;
+        let rows = args.number_rows;
+        if matches!(args.args[0].data_type(), DataType::Map(..)) {
+            // The values of each map for the key: one, or none if the map does not have it.
+            let types = args.args.iter().map(|a| a.data_type()).collect::<Vec<_>>();
+            let found = self.map_extract.return_type(&types)?;
+            args.return_field = Arc::new(Field::new("values", found, true));
+            let found = self.map_extract.invoke_with_args(args)?.to_array(rows)?;
+            let first = Int64Array::from_value(0, found.len());
+            let value = |_, len| Ok((len > 0).then_some(0));
+            let values = take_items(as_list_array(&found)?, &first, value)?;
+            return Ok(ColumnarValue::Array(values));
+        }
+        let position = |index: i64, len: usize| {
+            let from_start = match index {
+                0 => {
+                    return exec_err!(
+                        "[INVALID_INDEX_OF_ZERO] The index 0 is invalid. An index shall be either \
+                         < 0 or > 0 (the first element has index 1). SQLSTATE: 22003"
+                    )
+                }
+                1.. => index - 1,
+                _ => len as i64 + index,
+            };
+            match usize::try_from(from_start) {
+                Ok(i) if i < len => Ok(Some(i)),
+                _ if ansi => exec_err!(
+                    "[INVALID_ARRAY_INDEX_IN_ELEMENT_AT] The index {index} is out of bounds. The \
+                     array has {len} elements. Use `try_element_at` to tolerate accessing element \
+                     at invalid index and return NULL instead. SQLSTATE: 22003"
+                ),
+                _ => Ok(None),
+            }
+        };
+        let arrays = args.args[0].to_array(rows)?;
+        let indexes = args.args[1].to_array(rows)?;
+        let indexes = as_int64_array(&indexes)?;
+        let items = if let DataType::LargeList(_) = arrays.data_type() {
+            take_items(as_large_list_array(&arrays)?, indexes, position)?
+        } else {
+            take_items(as_list_array(&arrays)?, indexes, position)?
+        };
+        Ok(ColumnarValue::Array(items))
+    }
+}
+
+/// DataFusion's `left` and `right`, which are empty for a negative length in Spark. DataFusion
+/// leaves out that many characters instead, as PostgreSQL does.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct LeftRight {
+    datafusion: ScalarUDF,
+}
+
+impl LeftRight {
+    fn new(right: bool) -> Self {
+        let f = if right {
+            datafusion::functions::unicode::right()
+        } else {
+            datafusion::functions::unicode::left()
+        };
+        Self {
+            datafusion: f.as_ref().clone(),
+        }
+    }
+}
+
+impl ScalarUDFImpl for LeftRight {
+    fn name(&self) -> &str {
+        self.datafusion.name()
+    }
+
+    fn signature(&self) -> &Signature {
+        self.datafusion.signature()
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        self.datafusion.return_type(arg_types)
+    }
+
+    fn invoke_with_args(&self, mut args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        args.args[1] = match &args.args[1] {
+            ColumnarValue::Scalar(ScalarValue::Int64(Some(n))) => {
+                ColumnarValue::Scalar(ScalarValue::from(*n.max(&0)))
+            }
+            ColumnarValue::Array(n) => {
+                let n: Int64Array = as_int64_array(n)?.unary(|n| n.max(0));
+                ColumnarValue::Array(Arc::new(n))
+            }
+            other => other.clone(),
+        };
+        self.datafusion.invoke_with_args(args)
     }
 }

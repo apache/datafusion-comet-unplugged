@@ -68,11 +68,11 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .expr_planners()
         .get_or_insert_with(Vec::new)
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
-    let state = builder.build();
-    let mut state = without_shadowed_functions(state);
+    let mut state = builder.build();
     for f in functions::spark_extra_functions() {
         datafusion::execution::FunctionRegistry::register_udf(&mut state, f)?;
     }
+    let mut state = without_shadowed_functions(state);
     for (name, f) in generate::generator_table_functions() {
         state.register_udtf(&name, f);
     }

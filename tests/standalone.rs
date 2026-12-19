@@ -183,3 +183,48 @@ async fn executors_check_overflow_and_array_indexes() {
         assert!(err.contains(error), "{sql}: {err}");
     }
 }
+
+#[tokio::test]
+async fn executors_use_the_functions_of_this_project() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let ctx = comet_unplugged::standalone().await.unwrap();
+    ctx.sql(&format!(
+        "COPY (SELECT column1 AS s, make_array(5, 6) AS xs, arrow_cast('NaN', 'Float64') AS x \
+         FROM (VALUES ('ab'), ('cd'))) TO '{}' STORED AS PARQUET",
+        path.display()
+    ))
+    .await
+    .unwrap()
+    .collect()
+    .await
+    .unwrap();
+    ctx.register_parquet("t", path.to_str().unwrap(), Default::default())
+        .await
+        .unwrap();
+    let sql =
+        "SELECT -x = x AS nan, element_at(xs, -1) AS last, element_at(map(s, 1), 'ab') AS m, \
+               left(s, -1) = '' AS l, count(*) AS n FROM t GROUP BY 1, 2, 3, 4 ORDER BY m";
+    let plan = comet_unplugged::sql::plan_sql(&ctx.state(), sql)
+        .await
+        .unwrap();
+    let batches = ctx
+        .execute_logical_plan(plan)
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+------+------+---+------+---+",
+            "| nan  | last | m | l    | n |",
+            "+------+------+---+------+---+",
+            "| true | 6    |   | true | 1 |",
+            "| true | 6    | 1 | true | 1 |",
+            "+------+------+---+------+---+",
+        ]
+        .join("\n")
+    );
+}

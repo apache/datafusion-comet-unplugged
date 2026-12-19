@@ -25,8 +25,8 @@ use datafusion::logical_expr::expr::{
 };
 use datafusion::logical_expr::planner::{PlannerResult, RawBinaryExpr, RawFieldAccessExpr};
 use datafusion::logical_expr::{
-    binary_expr, cast, lit, try_cast, Aggregate, Case, EmptyRelation, Expr, GetFieldAccess,
-    GroupingSet, Like, LogicalPlan, LogicalPlanBuilder, Operator, SortExpr,
+    binary_expr, cast, lit, try_cast, Aggregate, Case, EmptyRelation, Expr, ExprSchemable,
+    GetFieldAccess, GroupingSet, Like, LogicalPlan, LogicalPlanBuilder, Operator, SortExpr,
 };
 use datafusion::prelude::{CsvReadOptions, JsonReadOptions, ParquetReadOptions, SessionContext};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
@@ -901,8 +901,14 @@ impl Planner {
                 let nulls = ignore_nulls.then_some(NullTreatment::IgnoreNulls);
                 return self.aggregate_call(f, args, distinct, nulls);
             }
-            "negative" => return Ok(Expr::Negative(Box::new(one(&mut args)?))),
-            "-" if args.len() == 1 => return Ok(Expr::Negative(Box::new(one(&mut args)?))),
+            "negative" | "-" if args.len() == 1 => {
+                let arg = one(&mut args)?;
+                return if arg.get_type(schema)?.is_numeric() {
+                    self.function_call("negative", vec![arg])
+                } else {
+                    Ok(Expr::Negative(Box::new(arg)))
+                };
+            }
             "isnull" => return Ok(one(&mut args)?.is_null()),
             "isnotnull" => return Ok(one(&mut args)?.is_not_null()),
             "in" => {

@@ -535,6 +535,134 @@ async fn strings_and_decimals_are_read_as_spark_does() {
     );
 }
 
+/// Runs one-column queries, and compares the value of their first row.
+async fn assert_values(ctx: &SessionContext, cases: &[(&str, &str)]) {
+    for (expr, expected) in cases {
+        let answer = spark_query(ctx, &format!("SELECT {expr}")).await;
+        let value = match answer {
+            Ok(t) => t
+                .lines()
+                .nth(3)
+                .unwrap()
+                .trim_matches(['|', ' '])
+                .to_string(),
+            Err(e) => e.to_string(),
+        };
+        if expected.starts_with('[') {
+            assert!(value.contains(expected), "{expr}: {value}");
+        } else {
+            assert_eq!(&value, expected, "{expr}");
+        }
+    }
+}
+
+// The expected values are the answers of Spark 4.1.1.
+#[tokio::test]
+async fn every_nan_is_equal() {
+    let ctx = context();
+    assert_values(
+        &ctx,
+        &[
+            ("-double('NaN') = double('NaN')", "true"),
+            ("-float('NaN') > float('Infinity')", "true"),
+            ("count(DISTINCT IF(a = 1, -x, x)) FROM VALUES (1, double('NaN')), (2, double('NaN')) t(a, x)", "1"),
+            ("max(-x) FROM VALUES (1.0D), (double('NaN')) t(x)", "NaN"),
+            ("-float('0.0')", "-0.0"),
+            ("-a FROM VALUES (tinyint(5)) t(a)", "-5"),
+        ],
+    )
+    .await;
+    let min = "SELECT -x FROM VALUES (-2147483648) t(x)";
+    let err = spark_query(&ctx, min).await.unwrap_err().to_string();
+    assert!(err.contains("overflow"), "{err}");
+}
+
+#[tokio::test]
+async fn element_at_takes_arrays_and_maps() {
+    let ctx = context();
+    assert_values(
+        &ctx,
+        &[
+            ("element_at(array(1, 2, 3), 1)", "1"),
+            ("element_at(array(1, 2, 3), -1)", "3"),
+            ("element_at(array(1, NULL), 2)", ""),
+            ("element_at(array(1, 2, 3), 0)", "[INVALID_INDEX_OF_ZERO]"),
+            (
+                "element_at(array(1, 2, 3), 4)",
+                "[INVALID_ARRAY_INDEX_IN_ELEMENT_AT]",
+            ),
+            (
+                "element_at(array(1, 2, 3), -4)",
+                "[INVALID_ARRAY_INDEX_IN_ELEMENT_AT]",
+            ),
+            ("element_at(array(1, 2), '1')", "[DATATYPE_MISMATCH"),
+            ("try_element_at(array(1, 2, 3), 4)", ""),
+            (
+                "try_element_at(array(1, 2, 3), 0)",
+                "[INVALID_INDEX_OF_ZERO]",
+            ),
+            ("element_at(map('a', 1), 'a')", "1"),
+            ("element_at(map('a', 1), 'b')", ""),
+            ("element_at(map('a', 1), NULL)", ""),
+            ("element_at(map(1, 'a'), 1L)", "a"),
+            ("element_at(map(1, 'a'), 4294967297L)", ""),
+            ("element_at(map(1, 'a'), '1')", "[DATATYPE_MISMATCH"),
+        ],
+    )
+    .await;
+    let many = "SELECT element_at(m, k) AS v FROM VALUES (map('a', 1, 'b', 2), 'b'), \
+                (map('a', 3), 'b'), (NULL, 'a') t(m, k)";
+    assert_eq!(
+        spark_query(&ctx, many).await.unwrap(),
+        table(&["+---+", "| v |", "+---+", "| 2 |", "|   |", "|   |", "+---+"])
+    );
+}
+
+#[tokio::test]
+async fn left_and_right_are_empty_for_negative_lengths() {
+    let ctx = context();
+    assert_values(
+        &ctx,
+        &[
+            ("concat('<', left('hello', -1), '>')", "<>"),
+            ("concat('<', right('hello', -1), '>')", "<>"),
+            ("left('hello', 2)", "he"),
+            ("right('hello', 2)", "lo"),
+            ("right(s, n) FROM VALUES ('hello', 99) t(s, n)", "hello"),
+            (
+                "concat('<', left(s, n), '>') FROM VALUES ('hello', -3) t(s, n)",
+                "<>",
+            ),
+        ],
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn remainder_by_zero_follows_the_ansi_mode() {
+    let ctx = context();
+    for sql in [
+        "SELECT 5 % 0",
+        "SELECT 5 % 0.0D",
+        "SELECT 5 % double('-0.0')",
+    ] {
+        assert!(spark_query(&ctx, sql).await.is_err(), "{sql}");
+    }
+    assert_values(
+        &ctx,
+        &[
+            ("-5 % 3", "-2"),
+            ("5.5 % 2", "1.5"),
+            ("a % 0 FROM VALUES (CAST(NULL AS INT)) t(a)", ""),
+            ("a % -1 FROM VALUES (-2147483648) t(a)", "0"),
+        ],
+    )
+    .await;
+    let off = "SET datafusion.execution.enable_ansi_mode = false";
+    spark_query(&ctx, off).await.unwrap();
+    assert_values(&ctx, &[("5 % 0", ""), ("5 % 0.0D", "")]).await;
+}
+
 #[tokio::test]
 async fn rint_takes_decimals() {
     let ctx = context();

@@ -460,9 +460,15 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 if let ast::Expr::Interval(interval) = expr {
                     return Ok(lit(negate_scalar(literal::interval(interval)?)?));
                 }
-                Ok(Expr::Negative(Box::new(
-                    self.plan_expr_inner(expr, schema, ctx)?,
-                )))
+                let arg = self.plan_expr_inner(expr, schema, ctx)?;
+                // Spark's function checks for overflow in ANSI mode.
+                if arg.get_type(schema).is_ok_and(|t| t.is_numeric())
+                    && let Some(negative) =
+                        self.call_function("negative", vec![arg.clone()])
+                {
+                    return Ok(negative);
+                }
+                Ok(Expr::Negative(Box::new(arg)))
             }
             UnaryOp::Plus => self.plan_expr_inner(expr, schema, ctx),
             UnaryOp::Not => Ok(Expr::Not(Box::new(
