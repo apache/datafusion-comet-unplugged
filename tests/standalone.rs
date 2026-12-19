@@ -228,3 +228,53 @@ async fn executors_use_the_functions_of_this_project() {
         .join("\n")
     );
 }
+
+#[tokio::test]
+async fn executors_format_times_in_the_session_time_zone() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let mut config = comet_unplugged::spark_session_config();
+    config
+        .options_mut()
+        .set("datafusion.execution.time_zone", "America/New_York")
+        .unwrap();
+    let ctx = comet_unplugged::standalone_with_config(config)
+        .await
+        .unwrap();
+    ctx.sql(&format!(
+        "COPY (VALUES (0), (1720000000)) TO '{}' STORED AS PARQUET",
+        path.display()
+    ))
+    .await
+    .unwrap()
+    .collect()
+    .await
+    .unwrap();
+    ctx.register_parquet("t", path.to_str().unwrap(), Default::default())
+        .await
+        .unwrap();
+    let sql = "SELECT from_unixtime(column1) AS a, date_format(DATE'2024-07-01', 'MMM z') AS b, \
+               count(*) AS n FROM t GROUP BY 1, 2 ORDER BY 1";
+    let plan = comet_unplugged::sql::plan_sql(&ctx.state(), sql)
+        .await
+        .unwrap();
+    let batches = ctx
+        .execute_logical_plan(plan)
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+---------------------+---------+---+",
+            "| a                   | b       | n |",
+            "+---------------------+---------+---+",
+            "| 1969-12-31 19:00:00 | Jul EDT | 1 |",
+            "| 2024-07-03 05:46:40 | Jul EDT | 1 |",
+            "+---------------------+---------+---+",
+        ]
+        .join("\n")
+    );
+}

@@ -9,12 +9,16 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 The built-in functions of Spark 4.1 and their aliases, checked with the examples in Spark's
 documentation. [Spark coverage](README.md) says what the statuses mean.
 
-Functions are resolved by name. The ones in this project's `src/functions.rs` come first, then those of
-datafusion-spark, then DataFusion's when it has a function of that name. DataFusion's other names
+Functions are resolved by name. The ones in this project's `src/functions.rs` and `src/datetime.rs` come
+first, then those of datafusion-spark, then DataFusion's when it has a function of that name. DataFusion's other names
 for a function that datafusion-spark implements are not available, such as `array_has` and `list_has`
 for `array_contains`, or `datetrunc` for `date_trunc`.
 
 `rand` and `randn` with a seed repeat their values on every run, but not Spark's values.
+
+`date_format` and `from_unixtime` take Spark's datetime patterns, except for `g`, full names of time zones
+other than UTC (`zzzz`), and short names of zones that have none in the time zone database. These are errors.
+So are the patterns that Spark accepts only with `spark.sql.legacy.timeParserPolicy` set to `LEGACY`.
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
 
@@ -27,7 +31,7 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Collection](#collection) | 3 | 2 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 9 |  |  |  |  | 2 | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
-| [Date and time](#date-and-time) | 16 | 5 | 6 | 2 | 16 | 30 | 75 |
+| [Date and time](#date-and-time) | 18 | 5 | 6 |  | 16 | 30 | 75 |
 | [Generator](#generator) |  | 6 |  |  | 1 | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 1 | 1 |  | 1 |  | 4 | 7 |
@@ -36,14 +40,14 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Math](#math) | 49 | 8 | 1 |  | 1 | 9 | 68 |
 | [Other](#other) | 6 |  |  |  | 9 | 32 | 47 |
 | [Predicate](#predicate) | 15 | 2 |  |  |  | 4 | 21 |
-| [String](#string) | 40 | 11 | 2 | 1 | 3 | 16 | 73 |
+| [String](#string) | 40 | 13 | 2 | 1 | 2 | 15 | 73 |
 | [Struct](#struct) | 2 |  |  |  |  |  | 2 |
 | [Table](#table) | 1 |  |  |  |  |  | 1 |
 | [URL](#url) | 5 |  |  |  |  |  | 5 |
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 239 | 44 | 16 | 4 | 49 | 163 | 515 |
+| **All** | 241 | 46 | 16 | 2 | 48 | 162 | 515 |
 
 ## Aggregate
 
@@ -124,7 +128,7 @@ Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double
 
 ## Date and time
 
-Same as Spark: `current_date`, `date_diff`, `date_from_unix_date`, `datediff`, `dayname`, `dayofweek`, `make_date`, `make_dt_interval`, `monthname`, `next_day`, `timestamp_micros`, `trunc`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`
+Same as Spark: `current_date`, `date_diff`, `date_format`, `date_from_unix_date`, `datediff`, `dayname`, `dayofweek`, `from_unixtime`, `make_date`, `make_dt_interval`, `monthname`, `next_day`, `timestamp_micros`, `trunc`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`
 
 Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`, `dayofyear`, `localtimestamp`, `make_timestamp`, `make_timestamp_ltz`, `make_timestamp_ntz`, `make_ym_interval`, `month`, `months_between`, `quarter`, `time_diff`, `timestamp_millis`, `timestamp_seconds`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `try_make_interval`, `try_make_timestamp`, `try_make_timestamp_ltz`, `try_make_timestamp_ntz`, `try_to_date`, `try_to_time`, `try_to_timestamp`, `unix_timestamp`, `weekofyear`, `year`
 
@@ -134,14 +138,12 @@ Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`,
 | `current_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `current_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `date_add` | Fails | Failed to coerce arguments to satisfy a call to 'date\_add' function: coercion from Utf8, Int32 to the signature OneOf(Exact(Date32, Int8)... |
-| `date_format` | Different result | `y`, Spark gives `2016` |
 | `date_part` | Partly | 3 of 8 examples. Different result: `1`, Spark gives `1.000001` |
 | `date_sub` | Fails | Failed to coerce arguments to satisfy a call to 'date\_sub' function: coercion from Utf8, Int32 to the signature OneOf(Exact(Date32, Int8)... |
 | `date_trunc` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `dateadd` | Fails | Failed to coerce arguments to satisfy a call to 'date\_add' function: coercion from Utf8, Int32 to the signature OneOf(Exact(Date32, Int8)... |
 | `datepart` | Partly | 3 of 8 examples. Different result: `1`, Spark gives `1.000001` |
 | `extract` | Partly | 3 of 11 examples. Different result: `1`, Spark gives `1.000001` |
-| `from_unixtime` | Different result | `1970-01-01T00:00:00`, Spark gives `1970-01-01 00:00:00` |
 | `from_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `hour` | Fails | Function 'hour' requires Timestamp, but received String (DataType: Utf8).. |
 | `last_day` | Fails | Failed to coerce arguments to satisfy a call to 'last\_day' function: coercion from Utf8 to the signature Exact(Date32) failed. |
@@ -257,7 +259,7 @@ Missing: `isnotnull`, `isnull`, `regexp`, `rlike`
 
 Same as Spark: `ascii`, `base64`, `char`, `char_length`, `character_length`, `chr`, `concat_ws`, `contains`, `elt`, `encode`, `find_in_set`, `format_string`, `initcap`, `instr`, `is_valid_utf8`, `len`, `length`, `lower`, `ltrim`, `luhn_check`, `make_valid_utf8`, `octet_length`, `printf`, `quote`, `repeat`, `replace`, `right`, `rtrim`, `soundex`, `space`, `split_part`, `substr`, `substring`, `substring_index`, `to_binary`, `translate`, `trim`, `try_to_binary`, `unbase64`, `upper`
 
-Missing: `collation`, `format_number`, `lcase`, `mask`, `randstr`, `regexp_extract`, `regexp_extract_all`, `regexp_substr`, `sentences`, `split`, `to_number`, `to_varchar`, `try_to_number`, `try_validate_utf8`, `ucase`, `validate_utf8`
+Missing: `collation`, `format_number`, `lcase`, `mask`, `randstr`, `regexp_extract`, `regexp_extract_all`, `regexp_substr`, `sentences`, `split`, `to_number`, `try_to_number`, `try_validate_utf8`, `ucase`, `validate_utf8`
 
 | Function | Status | Details |
 |---|---|---|
@@ -277,7 +279,8 @@ Missing: `collation`, `format_number`, `lcase`, `mask`, `randstr`, `regexp_extra
 | `regexp_replace` | Different result | `num-200`, Spark gives `num-num` |
 | `rpad` | Partly | 3 of 5 examples. Fails: Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Binary to Utf8View caused ... |
 | `startswith` | Partly | 3 of 5 examples. Fails: Error during planning: Function 'starts\_with' requires String, but received Binary (DataType: Binary). Hint: Bina... |
-| `to_char` | Fails | Failed to coerce arguments to satisfy a call to 'to\_char' function: coercion from Int32, Utf8 to the signature OneOf(Exact(Date32, Utf8),... |
+| `to_char` | Partly | 1 of 9 examples. Fails: Error during planning: Execution error: Function 'to\_char' user-defined coercion failed with: This feature is not... |
+| `to_varchar` | Partly | 1 of 9 examples. Fails: Error during planning: Execution error: Function 'to\_varchar' user-defined coercion failed with: This feature is ... |
 
 ## Struct
 

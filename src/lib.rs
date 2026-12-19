@@ -16,6 +16,7 @@
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
 pub mod connect;
+pub mod datetime;
 pub mod functions;
 pub mod generate;
 pub mod logging;
@@ -69,7 +70,8 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .get_or_insert_with(Vec::new)
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
     let mut state = builder.build();
-    for f in functions::spark_extra_functions() {
+    let extra = functions::spark_extra_functions();
+    for f in extra.into_iter().chain(datetime::datetime_functions()) {
         datafusion::execution::FunctionRegistry::register_udf(&mut state, f)?;
     }
     let mut state = without_shadowed_functions(state);
