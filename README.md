@@ -73,5 +73,6 @@ target/release/comet-sql -c "SELECT concat('a', 'b'), 7 / 2"
 ## Documentation
 
 - [Contributing](CONTRIBUTING.md): building, testing and license headers
-- [Compatibility](docs/README.md#compatibility): what works, and where results differ from Spark's
+- [Spark coverage](docs/compatibility/README.md): what works, and where results differ from Spark's
+- [Roadmap](docs/roadmap.md): what comes next
 - [User guide](docs/README.md#user-guide): running a cluster, pipelined execution and Spark Connect
