@@ -8,7 +8,7 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 <title>Memory held by each executor</title>
 <desc>Average: Spark 54.0 GiB, Spark + Comet 15.4 GiB, Unplugged, staged 5.8 GiB, Unplugged, pipelined 4.3 GiB. Peak: Spark 59.0 GiB, Spark + Comet 30.2 GiB, Unplugged, staged 33.6 GiB, Unplugged, pipelined 11.9 GiB</desc>
 <text x="0" y="20" fill="#191919" font-size="18" font-weight="600">Memory held by each executor</text>
-<text x="0" y="42" fill="#666666" font-size="13">Same runs, out of the 64 GiB each executor was given. Lower is better.</text>
+<text x="0" y="42" fill="#666666" font-size="13">22 queries on 1 TB of data, 2 executors of 16 cores and 64 GiB. Lower is better.</text>
 <text x="148" y="107" text-anchor="end" fill="#191919" font-size="14">Spark</text>
 <text x="148" y="141" text-anchor="end" fill="#191919" font-size="14">Spark + Comet</text>
 <text x="148" y="175" text-anchor="end" fill="#191919" font-size="14">Unplugged, staged</text>
