@@ -18,8 +18,10 @@ use datafusion_expr::expr::{
     WindowFunctionParams,
 };
 use datafusion_expr::planner::{
-    ContextProvider, PlannerResult, RawAggregateExpr, RawScalarExpr, RawWindowExpr,
+    ContextProvider, PlannerResult, RawAggregateExpr, RawBinaryExpr, RawScalarExpr,
+    RawWindowExpr,
 };
+use datafusion_expr::sqlparser::ast::BinaryOperator;
 use datafusion_expr::type_coercion::functions::value_fields_with_higher_order_udf;
 use datafusion_expr::utils::COUNT_STAR_EXPANSION;
 use datafusion_expr::{
@@ -443,6 +445,10 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         right: Expr,
         schema: &DFSchema,
     ) -> Result<Expr> {
+        let (left, right) = match self.plan_arithmetic(left, op, right, schema)? {
+            PlannerResult::Planned(expr) => return Ok(expr),
+            PlannerResult::Original(operands) => operands,
+        };
         let operator = match op {
             BinaryOp::Plus => Operator::Plus,
             BinaryOp::Minus => Operator::Minus,
@@ -526,6 +532,40 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             return Ok(widened_binary(left, operator, right, schema));
         }
         Ok(binary(left, operator, right))
+    }
+
+    /// Offers arithmetic to the session's `ExprPlanner`s, as DataFusion's SQL
+    /// planner does, so that they can plan it with Spark's functions.
+    fn plan_arithmetic(
+        &self,
+        left: Expr,
+        op: BinaryOp,
+        right: Expr,
+        schema: &DFSchema,
+    ) -> Result<PlannerResult<(Expr, Expr)>> {
+        let op = match op {
+            BinaryOp::Plus => BinaryOperator::Plus,
+            BinaryOp::Minus => BinaryOperator::Minus,
+            BinaryOp::Multiply => BinaryOperator::Multiply,
+            BinaryOp::Divide => BinaryOperator::Divide,
+            BinaryOp::Modulo => BinaryOperator::Modulo,
+            _ => return Ok(PlannerResult::Original((left, right))),
+        };
+        // The planners need the types, which a parameter may not have yet.
+        if left.get_type(schema).is_err() || right.get_type(schema).is_err() {
+            return Ok(PlannerResult::Original((left, right)));
+        }
+        let [left, right]: [Expr; 2] = widen_decimal_float(vec![left, right], schema)
+            .try_into()
+            .expect("two operands");
+        let mut raw = RawBinaryExpr { op, left, right };
+        for planner in self.context.get_expr_planners() {
+            match planner.plan_binary_op(raw, schema)? {
+                PlannerResult::Planned(expr) => return Ok(PlannerResult::Planned(expr)),
+                PlannerResult::Original(original) => raw = original,
+            }
+        }
+        Ok(PlannerResult::Original((raw.left, raw.right)))
     }
 
     fn plan_in_list(
@@ -718,6 +758,24 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
     fn plan_subscript(&self, base: Expr, index: Expr, schema: &DFSchema) -> Result<Expr> {
         match base.get_type(schema)? {
             DataType::List(_) | DataType::LargeList(_) | DataType::FixedSizeList(..) => {
+                let index_type = index.get_type(schema)?;
+                if !index_type.is_integer() && !index_type.is_null() {
+                    return plan_err!(
+                        "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] The index of an array must be an integer, not {index_type}"
+                    );
+                }
+                // Comet Unplugged's function, which checks the index in ANSI mode.
+                let list = match base.get_type(schema)? {
+                    DataType::FixedSizeList(item, _) => {
+                        cast(base.clone(), DataType::List(item))
+                    }
+                    _ => base.clone(),
+                };
+                if let Some(item) =
+                    self.call_function("spark_array_item", vec![list, index.clone()])
+                {
+                    return Ok(item);
+                }
                 // Spark indexes arrays from 0, DataFusion's array_element from 1.
                 let index = match index {
                     Expr::Literal(ScalarValue::Int32(Some(i)), _) => {
@@ -988,6 +1046,14 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 null_treatment,
                 schema,
                 ctx,
+            );
+        }
+
+        // datafusion-spark's `stack` is for `FROM`. Here it would return one
+        // array, where Spark returns rows.
+        if name == "stack" {
+            return not_impl_err!(
+                "Generators such as {name} are not supported in an expression"
             );
         }
 

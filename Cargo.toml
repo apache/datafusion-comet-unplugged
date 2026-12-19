@@ -7,6 +7,7 @@
 # This is its own workspace, with its own lockfile, and depends on no Comet crate, so it can follow
 # Ballista's DataFusion version independently of the rest of Comet.
 [workspace]
+members = ["crates/sql"]
 
 [package]
 name = "comet-unplugged"
@@ -30,6 +31,8 @@ futures = "0.3"
 datafusion = "56.0.0"
 # `sql` plans SQL `/` as Spark's division
 datafusion-spark = { version = "56.1.0", features = ["core", "sql"] }
+# A copy of apache/datafusion-spark#507. See crates/sql/VENDORED.md.
+datafusion-spark-sql = { path = "crates/sql", features = ["core"] }
 log = "0.4"
 prost = "0.14"
 prost-types = "0.14"

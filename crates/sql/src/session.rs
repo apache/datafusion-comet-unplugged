@@ -22,14 +22,15 @@ use std::collections::HashMap;
 use std::future::Future;
 use std::sync::Arc;
 
-use arrow::datatypes::DataType;
+use arrow::datatypes::{DataType, SchemaRef};
 use datafusion::catalog::TableFunctionArgs;
 use datafusion::common::{
     DFSchema, DataFusionError, ResolvedTableReference, Result, TableReference,
-    plan_datafusion_err, plan_err,
+    not_impl_err, plan_datafusion_err, plan_err,
 };
 use datafusion::config::ConfigOptions;
 use datafusion::dataframe::DataFrame;
+use datafusion::datasource::cte_worktable::CteWorkTable;
 use datafusion::datasource::provider_as_source;
 use datafusion::execution::context::SessionState;
 use datafusion::logical_expr::planner::{ContextProvider, ExprPlanner};
@@ -41,8 +42,8 @@ use datafusion::logical_expr::{
 use datafusion::optimizer::simplify_expressions::ExprSimplifier;
 use datafusion::prelude::SessionContext;
 
-use crate::ast::Statement;
-use crate::parser::{ParserExtension, parse_sql_with};
+use crate::ast::{SelectItem, Statement};
+use crate::parser::{ParseError, Parser, ParserExtension, parse_sql_with};
 use crate::planner::{PlannerExtension, SparkSqlPlanner, resolve_table_references_with};
 
 /// Parses and plans Spark SQL against a [`SessionState`], with optional
@@ -102,6 +103,40 @@ impl SparkSql {
         }
         let statement = statements.pop().unwrap();
         self.statement_to_plan(state, &statement).await
+    }
+
+    /// Parses and plans one expression against `schema`, with an alias if it
+    /// has one, as the items of `DataFrame.selectExpr` may. It cannot have a
+    /// subquery that reads a table.
+    pub fn create_logical_expr(
+        &self,
+        state: &SessionState,
+        sql: &str,
+        schema: &DFSchema,
+    ) -> Result<Expr> {
+        let parse = || {
+            let mut parser = Parser::new_with(sql, &self.parser_extensions)?;
+            let item = parser.parse_select_item()?;
+            parser.expect_eof()?;
+            Ok(item)
+        };
+        let item = parse().map_err(|e: ParseError| {
+            DataFusionError::External(Box::new(e.with_location(sql)))
+        })?;
+        let SelectItem::Expr { expr, alias } = item else {
+            return not_impl_err!("{sql:?} is not supported as an expression");
+        };
+        let provider = SessionContextProvider {
+            state,
+            tables: HashMap::new(),
+        };
+        let expr = SparkSqlPlanner::new(&provider)
+            .with_extensions(self.planner_extensions.clone())
+            .sql_to_expr(&expr, schema)?;
+        Ok(match alias {
+            Some(alias) => expr.alias(alias.value),
+            None => expr,
+        })
     }
 
     /// Runs SQL text holding one statement on `ctx`. Like
@@ -204,6 +239,16 @@ impl ContextProvider for SessionContextProvider<'_> {
         let provider = function
             .create_table_provider_with_args(TableFunctionArgs::new(&args, self.state))?;
         Ok(provider_as_source(provider))
+    }
+
+    fn create_cte_work_table(
+        &self,
+        name: &str,
+        schema: SchemaRef,
+    ) -> Result<Arc<dyn TableSource>> {
+        Ok(provider_as_source(Arc::new(CteWorkTable::new(
+            name, schema,
+        ))))
     }
 
     fn get_expr_planners(&self) -> &[Arc<dyn ExprPlanner>] {
