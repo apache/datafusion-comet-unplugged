@@ -41,7 +41,7 @@
    5
   ],
   "expressions/aggregate/avg.sql": [
-   9,
+   11,
    22
   ],
   "expressions/aggregate/avg_ansi.sql": [
@@ -225,7 +225,7 @@
    2
   ],
   "expressions/array/array_contains_floating_point.sql": [
-   0,
+   8,
    8
   ],
   "expressions/array/array_distinct.sql": [
@@ -245,7 +245,7 @@
    4
   ],
   "expressions/array/array_except.sql": [
-   3,
+   5,
    5
   ],
   "expressions/array/array_except_dispatch.sql": [
@@ -265,11 +265,11 @@
    1
   ],
   "expressions/array/array_extrema_collation.sql": [
-   0,
+   1,
    3
   ],
   "expressions/array/array_extrema_floating_point.sql": [
-   1,
+   3,
    4
   ],
   "expressions/array/array_filter.sql": [
@@ -301,7 +301,7 @@
    18
   ],
   "expressions/array/array_insert.sql": [
-   35,
+   36,
    38
   ],
   "expressions/array/array_insert_legacy.sql": [
@@ -309,7 +309,7 @@
    6
   ],
   "expressions/array/array_intersect.sql": [
-   20,
+   22,
    25
   ],
   "expressions/array/array_intersect_collation.sql": [
@@ -337,11 +337,11 @@
    3
   ],
   "expressions/array/array_max.sql": [
-   2,
+   4,
    4
   ],
   "expressions/array/array_min.sql": [
-   4,
+   6,
    6
   ],
   "expressions/array/array_null_short_circuit.sql": [
@@ -365,7 +365,7 @@
    1
   ],
   "expressions/array/array_position.sql": [
-   32,
+   34,
    35
   ],
   "expressions/array/array_prepend.sql": [
@@ -377,11 +377,11 @@
    4
   ],
   "expressions/array/array_remove_floating_point.sql": [
-   0,
+   5,
    5
   ],
   "expressions/array/array_repeat.sql": [
-   0,
+   23,
    23
   ],
   "expressions/array/array_reverse.sql": [
@@ -413,11 +413,11 @@
    8
   ],
   "expressions/array/array_union.sql": [
-   26,
+   31,
    33
   ],
   "expressions/array/arrays_overlap.sql": [
-   14,
+   16,
    39
   ],
   "expressions/array/arrays_zip.sql": [
@@ -525,7 +525,7 @@
    20
   ],
   "expressions/array/shuffle_with_seed.sql": [
-   20,
+   21,
    21
   ],
   "expressions/array/size.sql": [
@@ -629,7 +629,7 @@
    20
   ],
   "expressions/cast/cast_double_to_string.sql": [
-   0,
+   1,
    2
   ],
   "expressions/cast/cast_duplicate_struct_fields.sql": [
@@ -637,7 +637,7 @@
    7
   ],
   "expressions/cast/cast_float_to_timestamp_ansi.sql": [
-   0,
+   6,
    8
   ],
   "expressions/cast/cast_literal_ansi.sql": [
@@ -749,7 +749,7 @@
    6
   ],
   "expressions/conditional/float_comparisons.sql": [
-   0,
+   9,
    28
   ],
   "expressions/conditional/if_expr.sql": [
@@ -821,7 +821,7 @@
    4
   ],
   "expressions/datetime/add_months.sql": [
-   0,
+   3,
    3
   ],
   "expressions/datetime/calendar_interval.sql": [
@@ -849,7 +849,7 @@
    6
   ],
   "expressions/datetime/date_add.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/date_add_unit_alias.sql": [
@@ -857,7 +857,7 @@
    3
   ],
   "expressions/datetime/date_diff.sql": [
-   0,
+   4,
    5
   ],
   "expressions/datetime/date_format.sql": [
@@ -889,15 +889,15 @@
    2
   ],
   "expressions/datetime/date_sub.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/datetime.sql": [
-   0,
+   2,
    3
   ],
   "expressions/datetime/dayname.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/divide_dt_interval.sql": [
@@ -933,11 +933,11 @@
    1
   ],
   "expressions/datetime/from_utc_timestamp.sql": [
-   0,
+   7,
    8
   ],
   "expressions/datetime/from_utc_timestamp_dispatch.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/get_timestamp.sql": [
@@ -949,7 +949,7 @@
    5
   ],
   "expressions/datetime/hour.sql": [
-   1,
+   2,
    2
   ],
   "expressions/datetime/hour_time.sql": [
@@ -957,7 +957,7 @@
    5
   ],
   "expressions/datetime/last_day.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/local_timestamp.sql": [
@@ -1021,7 +1021,7 @@
    4
   ],
   "expressions/datetime/minute.sql": [
-   1,
+   2,
    2
   ],
   "expressions/datetime/minute_time.sql": [
@@ -1029,7 +1029,7 @@
    5
   ],
   "expressions/datetime/monthname.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/months_between.sql": [
@@ -1045,11 +1045,11 @@
    6
   ],
   "expressions/datetime/next_day.sql": [
-   0,
+   17,
    17
   ],
   "expressions/datetime/next_day_ansi.sql": [
-   0,
+   3,
    3
   ],
   "expressions/datetime/next_day_ansi_collation.sql": [
@@ -1093,7 +1093,7 @@
    1
   ],
   "expressions/datetime/second.sql": [
-   1,
+   2,
    2
   ],
   "expressions/datetime/second_time.sql": [
@@ -1225,11 +1225,11 @@
    1
   ],
   "expressions/datetime/to_utc_timestamp.sql": [
-   0,
+   7,
    8
   ],
   "expressions/datetime/to_utc_timestamp_dispatch.sql": [
-   0,
+   2,
    4
   ],
   "expressions/datetime/trunc_date.sql": [
@@ -1293,19 +1293,19 @@
    1
   ],
   "expressions/datetime/unix_date.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/unix_micros.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/unix_millis.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/unix_seconds.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/unix_timestamp.sql": [
@@ -1361,7 +1361,7 @@
    4
   ],
   "expressions/hash/hash.sql": [
-   7,
+   11,
    12
   ],
   "expressions/hash/hash_fixed_width_nulls.sql": [
@@ -1425,7 +1425,7 @@
    6
   ],
   "expressions/map/map_builders_float_key_gate.sql": [
-   0,
+   8,
    15
   ],
   "expressions/map/map_builders_float_key_gate_legacy.sql": [
@@ -1597,11 +1597,11 @@
    2
   ],
   "expressions/math/arithmetic.sql": [
-   12,
+   13,
    14
   ],
   "expressions/math/arithmetic_ansi.sql": [
-   26,
+   29,
    46
   ],
   "expressions/math/arithmetic_try.sql": [
@@ -1621,7 +1621,7 @@
    2
   ],
   "expressions/math/atan2.sql": [
-   0,
+   7,
    7
   ],
   "expressions/math/atanh.sql": [
@@ -1629,7 +1629,7 @@
    2
   ],
   "expressions/math/bin.sql": [
-   1,
+   2,
    2
   ],
   "expressions/math/bround.sql": [
@@ -1665,7 +1665,7 @@
    2
   ],
   "expressions/math/csc.sql": [
-   0,
+   3,
    3
   ],
   "expressions/math/degrees.sql": [
@@ -1693,7 +1693,7 @@
    27
   ],
   "expressions/math/greatest_least_floating_point.sql": [
-   1,
+   10,
    12
   ],
   "expressions/math/greatest_least_nested_nulls.sql": [
@@ -1733,7 +1733,7 @@
    2
   ],
   "expressions/math/nan_divisor.sql": [
-   0,
+   3,
    5
   ],
   "expressions/math/nanvl.sql": [
@@ -1765,7 +1765,7 @@
    2
   ],
   "expressions/math/rint.sql": [
-   0,
+   2,
    2
   ],
   "expressions/math/round.sql": [
@@ -1797,7 +1797,7 @@
    3
   ],
   "expressions/math/sec.sql": [
-   0,
+   1,
    1
   ],
   "expressions/math/signum.sql": [
@@ -1817,7 +1817,7 @@
    2
   ],
   "expressions/math/tan.sql": [
-   0,
+   4,
    4
   ],
   "expressions/math/tanh.sql": [
@@ -1981,7 +1981,7 @@
    2
   ],
   "expressions/string/format_string.sql": [
-   1,
+   2,
    2
   ],
   "expressions/string/get_json_object.sql": [
@@ -2393,7 +2393,7 @@
    2
   ],
   "float_semantics/comparison.sql": [
-   0,
+   14,
    112
   ],
   "float_semantics/comparison_joins.sql": [
@@ -2405,11 +2405,11 @@
    56
   ],
   "float_semantics/expressions.sql": [
-   0,
+   29,
    60
   ],
   "float_semantics/keys.sql": [
-   0,
+   2,
    40
   ],
   "float_semantics/literal_comparison.sql": [
@@ -2469,15 +2469,15 @@
    14
   ],
   "operators/topk_later_key_ansi.sql": [
-   20,
+   31,
    54
   ],
   "windows/nested_float_order_keys.sql": [
-   0,
+   5,
    12
   ],
   "windows/nested_float_order_keys_strict.sql": [
-   0,
+   9,
    20
   ],
   "windows/nested_null_range_frame.sql": [
@@ -2501,7 +2501,7 @@
    3
   ],
   "windows/window_group_limit_datatypes.sql": [
-   0,
+   10,
    10
   ],
   "windows/window_group_limit_edge.sql": [
@@ -2509,7 +2509,7 @@
    9
   ],
   "windows/window_group_limit_rank.sql": [
-   22,
+   23,
    25
   ],
   "windows/window_group_limit_rank_dense_rank.sql": [
@@ -2587,6 +2587,7 @@
   "sql/Expressions/Backslash escapes in strings": "same",
   "sql/Expressions/Binary literals `X'1F'`": "same",
   "sql/Expressions/Bitwise `&`, `|`, `^`, `~`": "same",
+  "sql/Expressions/Casts as functions `int(x)`": "same",
   "sql/Expressions/Double-quoted strings": "same",
   "sql/Expressions/Lambdas": "missing",
   "sql/Expressions/Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD`": "same",
@@ -2765,9 +2766,9 @@
   "avg": "same",
   "base64": "same",
   "between": "same",
-  "bigint": "missing",
+  "bigint": "same",
   "bin": "same",
-  "binary": "missing",
+  "binary": "same",
   "bit_and": "same",
   "bit_count": "same",
   "bit_get": "same",
@@ -2782,7 +2783,7 @@
   "bitmap_or_agg": "missing",
   "bool_and": "same",
   "bool_or": "same",
-  "boolean": "missing",
+  "boolean": "same",
   "bround": "same",
   "btrim": "partly",
   "cardinality": "type",
@@ -2826,7 +2827,7 @@
   "current_timestamp": "type",
   "current_timezone": "missing",
   "current_user": "missing",
-  "date": "missing",
+  "date": "same",
   "date_add": "fails",
   "date_diff": "same",
   "date_format": "wrong",
@@ -2838,16 +2839,16 @@
   "datediff": "same",
   "datepart": "partly",
   "day": "missing",
-  "dayname": "fails",
+  "dayname": "same",
   "dayofmonth": "missing",
   "dayofweek": "same",
   "dayofyear": "missing",
-  "decimal": "missing",
+  "decimal": "same",
   "decode": "fails",
   "degrees": "same",
   "dense_rank": "fails",
   "div": "partly",
-  "double": "missing",
+  "double": "same",
   "e": "missing",
   "element_at": "fails",
   "elt": "same",
@@ -2867,7 +2868,7 @@
   "first": "missing",
   "first_value": "partly",
   "flatten": "same",
-  "float": "missing",
+  "float": "same",
   "floor": "partly",
   "forall": "missing",
   "format_number": "missing",
@@ -2903,7 +2904,7 @@
   "input_file_block_start": "missing",
   "input_file_name": "fails",
   "instr": "same",
-  "int": "missing",
+  "int": "same",
   "is_valid_utf8": "same",
   "is_variant_null": "fails",
   "isnan": "same",
@@ -3085,7 +3086,7 @@
   "size": "same",
   "skewness": "missing",
   "slice": "same",
-  "smallint": "missing",
+  "smallint": "same",
   "some": "missing",
   "sort_array": "missing",
   "soundex": "same",
@@ -3102,7 +3103,7 @@
   "stddev_pop": "same",
   "stddev_samp": "same",
   "str_to_map": "same",
-  "string": "missing",
+  "string": "same",
   "string_agg": "partly",
   "struct": "same",
   "substr": "same",
@@ -3118,14 +3119,14 @@
   "theta_sketch_estimate": "missing",
   "theta_union": "fails",
   "theta_union_agg": "fails",
-  "time": "missing",
+  "time": "fails",
   "time_diff": "missing",
   "time_trunc": "fails",
-  "timestamp": "missing",
+  "timestamp": "same",
   "timestamp_micros": "same",
   "timestamp_millis": "missing",
   "timestamp_seconds": "missing",
-  "tinyint": "missing",
+  "tinyint": "same",
   "to_binary": "same",
   "to_char": "fails",
   "to_csv": "missing",
@@ -3176,10 +3177,10 @@
   "unbase64": "same",
   "unhex": "fails",
   "uniform": "missing",
-  "unix_date": "fails",
-  "unix_micros": "fails",
-  "unix_millis": "fails",
-  "unix_seconds": "fails",
+  "unix_date": "same",
+  "unix_micros": "same",
+  "unix_millis": "same",
+  "unix_seconds": "same",
   "unix_timestamp": "missing",
   "upper": "same",
   "url_decode": "same",

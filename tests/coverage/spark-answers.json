@@ -13904,6 +13904,26 @@
     "int"
    ]
   },
+  "sql/Expressions/Casts as functions `int(x)`": {
+   "rows": [
+    [
+     1,
+     {
+      "float": "2.0"
+     },
+     {
+      "time": "2024-01-31"
+     },
+     "4"
+    ]
+   ],
+   "types": [
+    "int",
+    "double",
+    "date",
+    "string"
+   ]
+  },
   "sql/Expressions/Double-quoted strings": {
    "rows": [
     [

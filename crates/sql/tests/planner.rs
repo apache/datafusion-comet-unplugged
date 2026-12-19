@@ -982,3 +982,35 @@ async fn select_items_have_spark_names() {
          between(3, 1, 2),CASE WHEN true THEN 2 END"
     );
 }
+
+#[tokio::test]
+async fn casts_written_as_functions() {
+    assert_eq!(
+        rows(
+            "SELECT int('1') + 1, Double(2), string(int(3.7)), date('2020-01-02') AS d, \
+              decimal('4.4') AS e, boolean('t') AS f, bigint(NULL) IS NULL AS g"
+        )
+        .await,
+        ["(1 + 1),2,3.7,d,e,f,g", "2,2.0,3,2020-01-02,4,true,true"]
+    );
+    assert_eq!(
+        types("SELECT tinyint(1), smallint(2), int(3), bigint(4), float(5), decimal(6), binary('7')")
+            .await,
+        vec![
+            DataType::Int8,
+            DataType::Int16,
+            DataType::Int32,
+            DataType::Int64,
+            DataType::Float32,
+            DataType::Decimal128(10, 0),
+            DataType::Binary,
+        ]
+    );
+    assert!(error("SELECT int(1, 2)").await.contains("WRONG_NUM_ARGS"));
+    assert!(error("SELECT int(DISTINCT 1)").await.contains("DISTINCT"));
+    // Spark has no function for the other names of types.
+    for name in ["long", "integer", "byte", "varchar", "timestamp_ntz"] {
+        let err = error(&format!("SELECT {name}(1)")).await;
+        assert!(err.contains("Unknown function"), "{name}: {err}");
+    }
+}

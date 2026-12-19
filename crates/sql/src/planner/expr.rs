@@ -52,6 +52,45 @@ const NILADIC_FUNCTIONS: &[(&str, &str)] = &[
     ("session_user", "current_user"),
 ];
 
+/// The type that Spark's function of this name casts to: `int(x)` is
+/// `CAST(x AS INT)`. Only these types have one.
+fn cast_function_type(name: &str) -> Option<ast::DataType> {
+    use ast::DataType::*;
+    Some(match name {
+        "boolean" => Boolean,
+        "tinyint" => TinyInt,
+        "smallint" => SmallInt,
+        "int" => Int,
+        "bigint" => BigInt,
+        "float" => Float,
+        "double" => Double,
+        "decimal" => Decimal {
+            precision: None,
+            scale: None,
+        },
+        "date" => Date,
+        "time" => Time(None),
+        "timestamp" => Timestamp,
+        "binary" => Binary,
+        "string" => String { collation: None },
+        _ => return None,
+    })
+}
+
+/// The argument and type of a call such as `int(x)`.
+pub(crate) fn as_cast(function: &ast::Function) -> Option<(&ast::Expr, ast::DataType)> {
+    let [name] = function.name.0.as_slice() else {
+        return None;
+    };
+    let data_type = cast_function_type(&name.value.to_lowercase())?;
+    match function.args.as_slice() {
+        [FunctionArg::Unnamed(arg)] if !matches!(arg, ast::Expr::Lambda { .. }) => {
+            Some((arg, data_type))
+        }
+        _ => None,
+    }
+}
+
 impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
     /// Plans an expression against `schema`.
     pub(crate) fn plan_expr(
@@ -1047,6 +1086,26 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 schema,
                 ctx,
             );
+        }
+
+        if cast_function_type(&name).is_some() {
+            let Some((arg, data_type)) = as_cast(function) else {
+                return plan_err!(
+                    "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `{name}` requires 1 parameters but the actual number is {}.",
+                    function.args.len()
+                );
+            };
+            if function.distinct
+                || function.filter.is_some()
+                || !function.within_group.is_empty()
+                || null_treatment.is_some()
+            {
+                return plan_err!(
+                    "DISTINCT, FILTER, WITHIN GROUP and IGNORE NULLS are not supported for {name}"
+                );
+            }
+            let arg = self.plan_expr_inner(arg, schema, ctx)?;
+            return Ok(cast(arg, self.convert_data_type(&data_type)?));
         }
 
         // datafusion-spark's `stack` is for `FROM`. Here it would return one

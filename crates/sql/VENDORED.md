@@ -24,6 +24,7 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
 - `WITH RECURSIVE` is planned.
 - `'it''s'` is a string with a quote in it, as in Spark 4.1.
 - Columns without an alias have Spark's names, such as `count(1)` and `(1 + 2)`.
+- `int(x)`, `double(x)`, `date(x)` and the other functions named after a type are casts.
 - `ARRAY<DECIMAL>` and `ARRAY<DOUBLE>` together, as in the rows of a `VALUES`, are `ARRAY<DOUBLE>`.
 - `stack` in an expression is an error. datafusion-spark's returns one array there, not rows.
 - `SparkSql::create_logical_expr` plans one expression, for the strings of the DataFrame API.
