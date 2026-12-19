@@ -21,6 +21,7 @@ pub mod functions;
 pub mod generate;
 pub mod logging;
 pub mod optimizer;
+pub mod planner;
 pub mod rewrite;
 
 use std::collections::HashMap;
@@ -61,10 +62,14 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
     let state = session_state_with_s3_support(config)?;
     let mut rules = state.optimizers().to_vec();
     rules.insert(0, Arc::new(optimizer::IsolateVolatileFilters));
-    let state = SessionStateBuilder::new_from_existing(state)
+    let mut builder = SessionStateBuilder::new_from_existing(state)
         .with_spark_features()
-        .with_optimizer_rules(rules)
-        .build();
+        .with_optimizer_rules(rules);
+    builder
+        .expr_planners()
+        .get_or_insert_with(Vec::new)
+        .insert(0, Arc::new(planner::SparkOperatorPlanner));
+    let state = builder.build();
     let mut state = without_shadowed_functions(state);
     for f in functions::spark_extra_functions() {
         datafusion::execution::FunctionRegistry::register_udf(&mut state, f)?;

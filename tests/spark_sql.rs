@@ -24,6 +24,13 @@ async fn query(ctx: &SessionContext, sql: &str) -> Result<String> {
     Ok(pretty_format_batches(&batches)?.to_string())
 }
 
+/// [`query`], with the dialect and rewrites of [`plan_sql`].
+async fn spark_query(ctx: &SessionContext, sql: impl AsRef<str>) -> Result<String> {
+    let plan = plan_sql(&ctx.state(), sql.as_ref()).await?;
+    let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
+    Ok(pretty_format_batches(&batches)?.to_string())
+}
+
 fn table(lines: &[&str]) -> String {
     lines.join("\n")
 }
@@ -315,4 +322,137 @@ async fn spark_functions_keep_names_datafusion_also_has() {
         plan.schema().field(0).data_type(),
         &datafusion::arrow::datatypes::DataType::Int64
     );
+}
+
+#[tokio::test]
+async fn integer_overflow_follows_ansi_mode() {
+    let ctx = context();
+    let cases = [
+        ("2147483647 + 1", "integer overflow", "-2147483648"),
+        ("a + 1", "integer overflow", "-2147483648"),
+        ("-2 - a", "integer overflow", "2147483647"),
+        ("a * 2", "integer overflow", "-2"),
+        ("b + 1", "long overflow", "-9223372036854775808"),
+        ("b * a", "long overflow", "9223372034707292161"),
+        ("c + c", "byte overflow", "-2"),
+    ];
+    let sql = |e: &str| {
+        format!(
+            "SELECT {e} AS x FROM (SELECT CAST(2147483647 AS INT) AS a, 9223372036854775807 AS b, \
+             CAST(127 AS TINYINT) AS c)"
+        )
+    };
+    let run = |q: String| spark_query(&ctx, q);
+    for (e, message, _) in cases {
+        let err = run(sql(e)).await.unwrap_err().to_string();
+        assert!(err.contains("[ARITHMETIC_OVERFLOW]"), "{e}: {err}");
+        assert!(err.contains(message), "{e}: {err}");
+    }
+    // The type is the wider of the two, and a null is not an overflow.
+    let ok = "SELECT a + CAST(1 AS BIGINT) AS x, c + 1 AS y, a * CAST(NULL AS INT) AS z \
+              FROM (SELECT CAST(2147483647 AS INT) AS a, CAST(127 AS TINYINT) AS c)";
+    assert!(run(ok.into())
+        .await
+        .unwrap()
+        .contains("| 2147483648 | 128 |   |"));
+
+    ctx.sql("SET datafusion.execution.enable_ansi_mode = false")
+        .await
+        .unwrap();
+    for (e, _, wrapped) in cases {
+        let out = run(sql(e)).await.unwrap();
+        assert!(out.contains(&format!("| {wrapped} ")), "{e}: {out}");
+    }
+}
+
+#[tokio::test]
+async fn array_index_counts_from_zero() {
+    let ctx = context();
+    let from = "FROM (VALUES (array(10, 20), 1), (array(30), 0), (CAST(NULL AS ARRAY<INT>), 0), \
+                (array(40), CAST(NULL AS INT))) AS t(xs, i)";
+    assert_eq!(
+        spark_query(&ctx, format!("SELECT xs[i] AS x {from}"))
+            .await
+            .unwrap(),
+        table(&["+----+", "| x  |", "+----+", "| 20 |", "| 30 |", "|    |", "|    |", "+----+"])
+    );
+    for index in ["1", "-1"] {
+        let err = spark_query(&ctx, format!("SELECT array(1)[{index}]"))
+            .await
+            .unwrap_err()
+            .to_string();
+        let expected = format!("[INVALID_ARRAY_INDEX] The index {index} is out of bounds");
+        assert!(err.contains(&expected), "{err}");
+    }
+    let err = spark_query(&ctx, "SELECT array(1)[1.5]").await.unwrap_err();
+    assert!(err.to_string().contains("DATATYPE_MISMATCH"), "{err}");
+
+    ctx.sql("SET datafusion.execution.enable_ansi_mode = false")
+        .await
+        .unwrap();
+    assert_eq!(
+        spark_query(
+            &ctx,
+            "SELECT array(1)[1] AS a, array(1)[-1] AS b, array(1, 2)[0] AS c, map('k', 5)['k'] AS d"
+        )
+        .await
+        .unwrap(),
+        table(&[
+            "+---+---+---+---+",
+            "| a | b | c | d |",
+            "+---+---+---+---+",
+            "|   |   | 1 | 5 |",
+            "+---+---+---+---+",
+        ])
+    );
+}
+
+#[tokio::test]
+async fn number_suffixes_give_the_type() {
+    let ctx = context();
+    let sql = "SELECT 3.0D, (1.5d), abs(-2F), 1e2D, 7S, -128Y, 1.50BD, 0.001BD, 12e2BD, 5L";
+    let plan = plan_sql(&ctx.state(), sql).await.unwrap();
+    let types: Vec<String> = plan
+        .schema()
+        .fields()
+        .iter()
+        .map(|f| f.data_type().to_string())
+        .collect();
+    assert_eq!(
+        types,
+        [
+            "Float64",
+            "Float64",
+            "Float32",
+            "Float64",
+            "Int16",
+            "Int8",
+            "Decimal128(3, 2)",
+            "Decimal128(3, 3)",
+            "Decimal128(4, 0)",
+            "Int64",
+        ]
+    );
+    assert_eq!(
+        spark_query(&ctx, sql).await.unwrap(),
+        table(&[
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+            "| 3.0 | 1.5 | abs(-2) | 1e2   | 7 | -128 | 1.50 | 0.001 | 12e2 | 5 |",
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+            "| 3.0 | 1.5 | 2.0     | 100.0 | 7 | -128 | 1.50 | 0.001 | 1200 | 5 |",
+            "+-----+-----+---------+-------+---+------+------+-------+------+---+",
+        ])
+    );
+    // With a space it is an alias, as in Spark.
+    assert!(spark_query(&ctx, "SELECT 3.0 D")
+        .await
+        .unwrap()
+        .contains("| d   |"));
+    assert!(spark_query(
+        &ctx,
+        "SELECT x FROM VALUES (1.5D), (2D) AS t(x) WHERE x > 1.6D"
+    )
+    .await
+    .unwrap()
+    .contains("| 2.0 |"));
 }

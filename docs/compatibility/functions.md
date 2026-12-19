@@ -20,7 +20,7 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 
 | Group | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Aggregate](#aggregate) | 30 | 8 | 3 |  | 13 | 22 | 76 |
+| [Aggregate](#aggregate) | 30 | 8 | 3 |  | 12 | 23 | 76 |
 | [Array](#array) | 18 | 1 | 1 |  | 1 | 4 | 25 |
 | [Bitwise](#bitwise) | 6 | 6 |  |  | 1 |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
@@ -43,13 +43,13 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 204 | 51 | 20 | 4 | 63 | 173 | 515 |
+| **All** | 204 | 51 | 20 | 4 | 62 | 174 | 515 |
 
 ## Aggregate
 
 Same as Spark: `array_agg`, `avg`, `bit_and`, `bit_or`, `bit_xor`, `bool_and`, `bool_or`, `collect_list`, `collect_set`, `corr`, `count`, `covar_pop`, `covar_samp`, `max`, `mean`, `min`, `regr_avgx`, `regr_avgy`, `regr_intercept`, `regr_r2`, `regr_slope`, `regr_sxx`, `regr_sxy`, `regr_syy`, `stddev`, `stddev_pop`, `stddev_samp`, `try_sum`, `var_pop`, `var_samp`
 
-Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_construct_agg`, `count_if`, `every`, `first`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `max_by`, `min_by`, `mode`, `percentile`, `percentile_approx`, `percentile_disc`, `skewness`, `some`, `std`, `try_avg`, `variance`
+Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_construct_agg`, `count_if`, `count_min_sketch`, `every`, `first`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `max_by`, `min_by`, `mode`, `percentile`, `percentile_approx`, `percentile_disc`, `skewness`, `some`, `std`, `try_avg`, `variance`
 
 | Function | Status | Details |
 |---|---|---|
@@ -59,7 +59,6 @@ Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_construct_agg`, `co
 | `approx_top_k_combine` | Fails | no function `approx_top_k_accumulate` |
 | `bitmap_and_agg` | Fails | ParserError("Expected: ), found: 'F0' at Line: 1, Column: 65") |
 | `bitmap_or_agg` | Fails | ParserError("Expected: ), found: '10' at Line: 1, Column: 64") |
-| `count_min_sketch` | Fails | ParserError("Expected: ), found: d at Line: 1, Column: 37") |
 | `first_value` | Partly | 2 of 3 examples. Fails: Error during planning: The function 'first\_value' expected 1 arguments but received 2. |
 | `grouping` | Different type | `int`, Spark gives `tinyint` |
 | `hll_sketch_agg` | Fails | no function `hll_sketch_estimate` |

@@ -57,7 +57,7 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 | String to numbers | Same as Spark |  |
 | String to date and timestamp | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Timestamp(ns) caused by Arrow error: Parse... |
 | String to boolean | Same as Spark |  |
-| Double to string | Fails | ParserError("Expected: AS, found: D at Line: 1, Column: 54") |
+| Double to string | Different result | `[1.0, 10000000000.0]`, Spark gives `[1.0, 1.0E10]` |
 | Timestamp to string | Different result | `2024-01-31T01:02:03.100`, Spark gives `2024-01-31 01:02:03.1` |
 | Array and struct to string | Fails | Optimizer rule 'simplify\_expressions' failed caused by This feature is not implemented: Unsupported CAST from Struct("a": Int32) to Utf8 |
 | `try_cast` | Same as Spark |  |
@@ -66,10 +66,10 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 
 | Feature | Status | Details |
 |---|---|---|
-| Integer overflow is an error | Different result | Spark gives an error: [ARITHMETIC\_OVERFLOW] integer overflow. Use 'try\_add' to tolerate overflow and return NULL instead. If necessary se... |
+| Integer overflow is an error | Same as Spark |  |
 | Division by zero is an error | Same as Spark |  |
 | Invalid cast is an error | Same as Spark |  |
-| Array index out of bounds is an error | Different result | Spark gives an error: [INVALID_ARRAY_INDEX] The index 5 is out of bounds. The array has 1 elements. Use the SQL function `get()` to toler... |
+| Array index out of bounds is an error | Same as Spark |  |
 
 ## Ordering and nulls
 

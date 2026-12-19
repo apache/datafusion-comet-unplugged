@@ -83,7 +83,7 @@ statuses mean.
 
 | Feature | Status | Details |
 |---|---|---|
-| Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD` | Different type | `int`, Spark gives `tinyint` |
+| Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD` | Same as Spark |  |
 | Binary literals `X'1F'` | Same as Spark |  |
 | Double-quoted strings | Same as Spark |  |
 | Backslash escapes in strings | Different result | `a\tb`, Spark gives `a b` |
@@ -97,7 +97,7 @@ statuses mean.
 | `LIKE ANY` | Fails | ANY in LIKE expression |
 | `::` casts | Same as Spark |  |
 | Lambdas | Missing | no function `transform` |
-| Array index and map key `a[0]`, `m['k']` | Different result | `[NULL, 1]`, Spark gives `[10, 1]` |
+| Array index and map key `a[0]`, `m['k']` | Same as Spark |  |
 | Struct field `s.a` | Same as Spark |  |
 | `EXTRACT` | Same as Spark |  |
 | Named arguments `f(x => 1)` | Missing | no function `mask` |

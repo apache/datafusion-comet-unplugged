@@ -184,7 +184,7 @@ FEATURES = {
             "`LATERAL` join with a generator": ["SELECT id, col FROM nested, LATERAL explode(xs)"],
         },
         "Expressions": {
-            "Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD`": ["SELECT 1L, 1Y, 1S, 3.0D, 1.5BD"],
+            "Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD`": ["SELECT 1L, 2Y, 3S, 4.0D, 1.5BD"],
             "Binary literals `X'1F'`": ["SELECT X'1F'"],
             "Double-quoted strings": ['SELECT "abc"'],
             "Backslash escapes in strings": [r"SELECT 'a\tb'"],

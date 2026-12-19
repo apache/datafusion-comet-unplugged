@@ -6,14 +6,25 @@
 
 use std::sync::Arc;
 
-use datafusion::arrow::array::{Array, Float64Array, NullArray};
+use datafusion::arrow::array::{
+    Array, ArrayRef, Float64Array, GenericListArray, Int64Array, NullArray, OffsetSizeTrait,
+    UInt64Builder,
+};
+use datafusion::arrow::compute;
+use datafusion::arrow::compute::kernels::numeric::{
+    add, add_wrapping, mul, mul_wrapping, sub, sub_wrapping,
+};
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
-use datafusion::common::cast::as_boolean_array;
-use datafusion::common::{exec_err, Result, ScalarValue};
+use datafusion::arrow::error::ArrowError;
+use datafusion::common::cast::{
+    as_boolean_array, as_int64_array, as_large_list_array, as_list_array,
+};
+use datafusion::common::{exec_err, plan_err, DataFusionError, Result, ScalarValue};
 use datafusion::logical_expr::{
     ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
     TypeSignature, Volatility,
 };
+use datafusion::physical_expr_common::datum::apply;
 
 /// The functions of this module.
 pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
@@ -23,7 +34,189 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         Arc::new(ScalarUDF::new_from_impl(AssertTrue::new())),
         Arc::new(ScalarUDF::new_from_impl(RaiseError::new())),
         Arc::new(ScalarUDF::new_from_impl(Base64::new())),
+        checked_arithmetic(Arithmetic::Add),
+        checked_arithmetic(Arithmetic::Subtract),
+        checked_arithmetic(Arithmetic::Multiply),
+        array_item(),
     ]
+}
+
+/// The function for `array[index]`.
+pub fn array_item() -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(ArrayItem::new()))
+}
+
+/// Spark's `array[index]`: the index counts from 0, and one out of bounds is an error in ANSI
+/// mode, and NULL without it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct ArrayItem {
+    signature: Signature,
+}
+
+impl ArrayItem {
+    fn new() -> Self {
+        Self {
+            signature: Signature::any(2, Volatility::Immutable),
+        }
+    }
+}
+
+impl ScalarUDFImpl for ArrayItem {
+    fn name(&self) -> &str {
+        "spark_array_item"
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        match &arg_types[0] {
+            DataType::List(item) | DataType::LargeList(item) => Ok(item.data_type().clone()),
+            other => plan_err!("{} takes an array, not {other}", self.name()),
+        }
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let ansi = args.config_options.execution.enable_ansi_mode;
+        let arrays = args.args[0].to_array(args.number_rows)?;
+        let indexes = args.args[1].to_array(args.number_rows)?;
+        let indexes = compute::cast(&indexes, &DataType::Int64)?;
+        let indexes = as_int64_array(&indexes)?;
+        let items = if let DataType::LargeList(_) = arrays.data_type() {
+            take_items(as_large_list_array(&arrays)?, indexes, ansi)?
+        } else {
+            take_items(as_list_array(&arrays)?, indexes, ansi)?
+        };
+        Ok(ColumnarValue::Array(items))
+    }
+}
+
+fn take_items<O: OffsetSizeTrait>(
+    arrays: &GenericListArray<O>,
+    indexes: &Int64Array,
+    ansi: bool,
+) -> Result<ArrayRef> {
+    let offsets = arrays.value_offsets();
+    let mut positions = UInt64Builder::with_capacity(arrays.len());
+    for row in 0..arrays.len() {
+        if arrays.is_null(row) || indexes.is_null(row) {
+            positions.append_null();
+            continue;
+        }
+        let start = offsets[row].as_usize();
+        let len = offsets[row + 1].as_usize() - start;
+        let index = indexes.value(row);
+        match usize::try_from(index) {
+            Ok(i) if i < len => positions.append_value((start + i) as u64),
+            _ if ansi => {
+                return exec_err!(
+                    "[INVALID_ARRAY_INDEX] The index {index} is out of bounds. The array has {len} \
+                     elements. Use the SQL function `get()` to tolerate accessing element at \
+                     invalid index and return NULL instead. SQLSTATE: 22003"
+                )
+            }
+            _ => positions.append_null(),
+        }
+    }
+    Ok(compute::take(arrays.values(), &positions.finish(), None)?)
+}
+
+/// Arithmetic that [`crate::planner`] plans with a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arithmetic {
+    Add,
+    Subtract,
+    Multiply,
+}
+
+/// The function for `op` on two integers of the same type.
+pub fn checked_arithmetic(op: Arithmetic) -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(CheckedArithmetic::new(op)))
+}
+
+/// Integer arithmetic that gives an error on overflow in ANSI mode, and wraps without it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct CheckedArithmetic {
+    op: Arithmetic,
+    signature: Signature,
+}
+
+impl CheckedArithmetic {
+    fn new(op: Arithmetic) -> Self {
+        let integers = [
+            DataType::Int8,
+            DataType::Int16,
+            DataType::Int32,
+            DataType::Int64,
+        ];
+        Self {
+            op,
+            signature: Signature::uniform(2, integers.to_vec(), Volatility::Immutable),
+        }
+    }
+}
+
+impl ScalarUDFImpl for CheckedArithmetic {
+    fn name(&self) -> &str {
+        match self.op {
+            Arithmetic::Add => "spark_add",
+            Arithmetic::Subtract => "spark_subtract",
+            Arithmetic::Multiply => "spark_multiply",
+        }
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        Ok(arg_types[0].clone())
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let ansi = args.config_options.execution.enable_ansi_mode;
+        let [left, right] = args.args.as_slice() else {
+            return exec_err!("{} takes two arguments", self.name());
+        };
+        let data_type = left.data_type();
+        let result = apply(left, right, |l, r| match (self.op, ansi) {
+            (Arithmetic::Add, true) => add(l, r),
+            (Arithmetic::Add, false) => add_wrapping(l, r),
+            (Arithmetic::Subtract, true) => sub(l, r),
+            (Arithmetic::Subtract, false) => sub_wrapping(l, r),
+            (Arithmetic::Multiply, true) => mul(l, r),
+            (Arithmetic::Multiply, false) => mul_wrapping(l, r),
+        });
+        result.map_err(|e| match e.find_root() {
+            DataFusionError::ArrowError(a, _)
+                if matches!(a.as_ref(), ArrowError::ArithmeticOverflow(_)) =>
+            {
+                overflow(self.op, &data_type)
+            }
+            _ => e,
+        })
+    }
+}
+
+/// Spark's error for integer arithmetic that overflows.
+fn overflow(op: Arithmetic, data_type: &DataType) -> DataFusionError {
+    let instead = match op {
+        Arithmetic::Add => "try_add",
+        Arithmetic::Subtract => "try_subtract",
+        Arithmetic::Multiply => "try_multiply",
+    };
+    let name = match data_type {
+        DataType::Int8 => "byte",
+        DataType::Int16 => "short",
+        DataType::Int32 => "integer",
+        _ => "long",
+    };
+    ArrowError::ArithmeticOverflow(format!(
+        "[ARITHMETIC_OVERFLOW] {name} overflow. Use '{instead}' to tolerate overflow and return \
+         NULL instead. SQLSTATE: 22003"
+    ))
+    .into()
 }
 
 /// The error class Spark gives an error that `raise_error` or `assert_true` raises.
