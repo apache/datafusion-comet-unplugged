@@ -7,13 +7,18 @@
 use std::sync::Arc;
 
 use datafusion::arrow::array::{Array, Float64Array, NullArray};
+use datafusion::arrow::compute::kernels::numeric::{
+    add, add_wrapping, mul, mul_wrapping, sub, sub_wrapping,
+};
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
+use datafusion::arrow::error::ArrowError;
 use datafusion::common::cast::as_boolean_array;
-use datafusion::common::{exec_err, Result, ScalarValue};
+use datafusion::common::{exec_err, DataFusionError, Result, ScalarValue};
 use datafusion::logical_expr::{
     ColumnarValue, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
     TypeSignature, Volatility,
 };
+use datafusion::physical_expr_common::datum::apply;
 
 /// The functions of this module.
 pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
@@ -23,7 +28,107 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         Arc::new(ScalarUDF::new_from_impl(AssertTrue::new())),
         Arc::new(ScalarUDF::new_from_impl(RaiseError::new())),
         Arc::new(ScalarUDF::new_from_impl(Base64::new())),
+        checked_arithmetic(Arithmetic::Add),
+        checked_arithmetic(Arithmetic::Subtract),
+        checked_arithmetic(Arithmetic::Multiply),
     ]
+}
+
+/// Arithmetic that [`crate::planner`] plans with a function.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub enum Arithmetic {
+    Add,
+    Subtract,
+    Multiply,
+}
+
+/// The function for `op` on two integers of the same type.
+pub fn checked_arithmetic(op: Arithmetic) -> Arc<ScalarUDF> {
+    Arc::new(ScalarUDF::new_from_impl(CheckedArithmetic::new(op)))
+}
+
+/// Integer arithmetic that gives an error on overflow in ANSI mode, and wraps without it.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct CheckedArithmetic {
+    op: Arithmetic,
+    signature: Signature,
+}
+
+impl CheckedArithmetic {
+    fn new(op: Arithmetic) -> Self {
+        let integers = [
+            DataType::Int8,
+            DataType::Int16,
+            DataType::Int32,
+            DataType::Int64,
+        ];
+        Self {
+            op,
+            signature: Signature::uniform(2, integers.to_vec(), Volatility::Immutable),
+        }
+    }
+}
+
+impl ScalarUDFImpl for CheckedArithmetic {
+    fn name(&self) -> &str {
+        match self.op {
+            Arithmetic::Add => "spark_add",
+            Arithmetic::Subtract => "spark_subtract",
+            Arithmetic::Multiply => "spark_multiply",
+        }
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        Ok(arg_types[0].clone())
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let ansi = args.config_options.execution.enable_ansi_mode;
+        let [left, right] = args.args.as_slice() else {
+            return exec_err!("{} takes two arguments", self.name());
+        };
+        let data_type = left.data_type();
+        let result = apply(left, right, |l, r| match (self.op, ansi) {
+            (Arithmetic::Add, true) => add(l, r),
+            (Arithmetic::Add, false) => add_wrapping(l, r),
+            (Arithmetic::Subtract, true) => sub(l, r),
+            (Arithmetic::Subtract, false) => sub_wrapping(l, r),
+            (Arithmetic::Multiply, true) => mul(l, r),
+            (Arithmetic::Multiply, false) => mul_wrapping(l, r),
+        });
+        result.map_err(|e| match e.find_root() {
+            DataFusionError::ArrowError(a, _)
+                if matches!(a.as_ref(), ArrowError::ArithmeticOverflow(_)) =>
+            {
+                overflow(self.op, &data_type)
+            }
+            _ => e,
+        })
+    }
+}
+
+/// Spark's error for integer arithmetic that overflows.
+fn overflow(op: Arithmetic, data_type: &DataType) -> DataFusionError {
+    let instead = match op {
+        Arithmetic::Add => "try_add",
+        Arithmetic::Subtract => "try_subtract",
+        Arithmetic::Multiply => "try_multiply",
+    };
+    let name = match data_type {
+        DataType::Int8 => "byte",
+        DataType::Int16 => "short",
+        DataType::Int32 => "integer",
+        _ => "long",
+    };
+    ArrowError::ArithmeticOverflow(format!(
+        "[ARITHMETIC_OVERFLOW] {name} overflow. Use '{instead}' to tolerate overflow and return \
+         NULL instead. SQLSTATE: 22003"
+    ))
+    .into()
 }
 
 /// The error class Spark gives an error that `raise_error` or `assert_true` raises.

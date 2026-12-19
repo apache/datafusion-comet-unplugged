@@ -316,3 +316,53 @@ async fn spark_functions_keep_names_datafusion_also_has() {
         &datafusion::arrow::datatypes::DataType::Int64
     );
 }
+
+#[tokio::test]
+async fn integer_overflow_follows_ansi_mode() {
+    let ctx = context();
+    let cases = [
+        ("2147483647 + 1", "integer overflow", "-2147483648"),
+        ("a + 1", "integer overflow", "-2147483648"),
+        ("-2 - a", "integer overflow", "2147483647"),
+        ("a * 2", "integer overflow", "-2"),
+        ("b + 1", "long overflow", "-9223372036854775808"),
+        ("b * a", "long overflow", "9223372034707292161"),
+        ("c + c", "byte overflow", "-2"),
+    ];
+    let sql = |e: &str| {
+        format!(
+            "SELECT {e} AS x FROM (SELECT CAST(2147483647 AS INT) AS a, 9223372036854775807 AS b, \
+             CAST(127 AS TINYINT) AS c)"
+        )
+    };
+    let run = |q: String| {
+        let ctx = ctx.clone();
+        async move {
+            let plan = plan_sql(&ctx.state(), &q).await?;
+            let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
+            Ok::<_, datafusion::error::DataFusionError>(
+                pretty_format_batches(&batches)?.to_string(),
+            )
+        }
+    };
+    for (e, message, _) in cases {
+        let err = run(sql(e)).await.unwrap_err().to_string();
+        assert!(err.contains("[ARITHMETIC_OVERFLOW]"), "{e}: {err}");
+        assert!(err.contains(message), "{e}: {err}");
+    }
+    // The type is the wider of the two, and a null is not an overflow.
+    let ok = "SELECT a + CAST(1 AS BIGINT) AS x, c + 1 AS y, a * CAST(NULL AS INT) AS z \
+              FROM (SELECT CAST(2147483647 AS INT) AS a, CAST(127 AS TINYINT) AS c)";
+    assert!(run(ok.into())
+        .await
+        .unwrap()
+        .contains("| 2147483648 | 128 |   |"));
+
+    ctx.sql("SET datafusion.execution.enable_ansi_mode = false")
+        .await
+        .unwrap();
+    for (e, _, wrapped) in cases {
+        let out = run(sql(e)).await.unwrap();
+        assert!(out.contains(&format!("| {wrapped} ")), "{e}: {out}");
+    }
+}
