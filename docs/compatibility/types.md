@@ -9,7 +9,7 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 Spark's data types, the conversions between them, and ANSI mode. [Spark coverage](README.md) says what
 the statuses mean.
 
-Literals have Spark's types, so `SELECT 1` is an `int`. Types are coerced by DataFusion's rules, and
+Literals have Spark's types, so `SELECT 1` is an `int`. Types are mostly coerced by DataFusion's rules, and
 casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
@@ -26,11 +26,11 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 | `CHAR`, `VARCHAR` | Same as Spark |  |
 | `BINARY` | Same as Spark |  |
 | `DATE` | Same as Spark |  |
-| `TIMESTAMP` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
-| `TIMESTAMP_NTZ` | Fails | Unsupported SQL type TIMESTAMP\_NTZ |
+| `TIMESTAMP` | Same as Spark |  |
+| `TIMESTAMP_NTZ` | Same as Spark |  |
 | `TIME` | Same as Spark |  |
-| `INTERVAL DAY TO SECOND` | Fails | Unsupported Interval Expression with last\_field Some(Second) |
-| `INTERVAL YEAR TO MONTH` | Fails | Unsupported Interval Expression with last\_field Some(Month) |
+| `INTERVAL DAY TO SECOND` | Same as Spark |  |
+| `INTERVAL YEAR TO MONTH` | Different result | `1 years 2 mons`, Spark gives `INTERVAL '1-2' YEAR TO MONTH` |
 | `ARRAY` | Same as Spark |  |
 | `MAP` | Same as Spark |  |
 | `STRUCT` | Same as Spark |  |
@@ -44,10 +44,10 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 | String and number | Fails | Cannot coerce arithmetic expression Utf8 + Int32 to valid types |
 | String and date | Same as Spark |  |
 | Integers of different widths | Same as Spark |  |
-| Decimal arithmetic | Different type | `double`, Spark gives `decimal(4,2)` |
+| Decimal arithmetic | Same as Spark |  |
 | Integer division | Same as Spark |  |
-| `UNION` of different types | Different type | `double`, Spark gives `decimal(11,1)` |
-| `coalesce` of different types | Different type | `double`, Spark gives `decimal(11,1)` |
+| `UNION` of different types | Same as Spark |  |
+| `coalesce` of different types | Same as Spark |  |
 | `sum` of integers and decimals | Fails | Schema error: Schema contains duplicate unqualified field name "sum(emp.id)" |
 
 ## Casts
@@ -55,10 +55,10 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 | Feature | Status | Details |
 |---|---|---|
 | String to numbers | Same as Spark |  |
-| String to date and timestamp | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Timestamp(ns) caused by Arrow error: Parse... |
+| String to date and timestamp | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Timestamp(µs, "UTC") caused by Arrow error... |
 | String to boolean | Same as Spark |  |
 | Double to string | Different result | `[1.0, 10000000000.0]`, Spark gives `[1.0, 1.0E10]` |
-| Timestamp to string | Different result | `2024-01-31T01:02:03.100`, Spark gives `2024-01-31 01:02:03.1` |
+| Timestamp to string | Different result | `2024-01-31T01:02:03.100Z`, Spark gives `2024-01-31 01:02:03.1` |
 | Array and struct to string | Fails | Optimizer rule 'simplify\_expressions' failed caused by This feature is not implemented: Unsupported CAST from Struct("a": Int32) to Utf8 |
 | `try_cast` | Same as Spark |  |
 

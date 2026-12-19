@@ -20,36 +20,36 @@ for `array_contains`, or `datetrunc` for `date_trunc`.
 
 | Group | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Aggregate](#aggregate) | 30 | 8 | 3 |  | 12 | 23 | 76 |
+| [Aggregate](#aggregate) | 30 | 8 | 3 |  | 10 | 25 | 76 |
 | [Array](#array) | 18 | 1 | 1 |  | 1 | 4 | 25 |
-| [Bitwise](#bitwise) | 6 | 6 |  |  | 1 |  | 13 |
+| [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
 | [Collection](#collection) | 1 | 2 | 1 |  | 1 | 1 | 6 |
-| [Conditional](#conditional) | 8 |  | 1 |  |  | 2 | 11 |
+| [Conditional](#conditional) | 9 |  |  |  |  | 2 | 11 |
 | [Conversion](#conversion) | 1 |  |  |  |  | 13 | 14 |
 | [Date and time](#date-and-time) | 11 | 5 | 6 | 2 | 21 | 30 | 75 |
-| [Generator](#generator) |  | 7 |  |  |  | 2 | 9 |
+| [Generator](#generator) |  | 6 |  |  | 1 | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 1 | 1 |  | 1 |  | 4 | 7 |
-| [Lambda](#lambda) |  |  |  |  | 2 | 10 | 12 |
-| [Map](#map) | 5 |  | 2 |  |  | 2 | 9 |
-| [Math](#math) | 48 | 6 | 3 |  | 2 | 9 | 68 |
-| [Other](#other) | 5 |  |  |  | 10 | 32 | 47 |
-| [Predicate](#predicate) | 13 | 3 |  |  | 1 | 4 | 21 |
-| [String](#string) | 38 | 12 | 1 | 1 | 5 | 16 | 73 |
+| [Lambda](#lambda) |  |  |  |  | 1 | 11 | 12 |
+| [Map](#map) | 7 |  |  |  |  | 2 | 9 |
+| [Math](#math) | 49 | 8 | 1 |  | 1 | 9 | 68 |
+| [Other](#other) | 6 |  |  |  | 9 | 32 | 47 |
+| [Predicate](#predicate) | 15 | 2 |  |  |  | 4 | 21 |
+| [String](#string) | 40 | 11 | 2 | 1 | 3 | 16 | 73 |
 | [Struct](#struct) | 2 |  |  |  |  |  | 2 |
 | [Table](#table) | 1 |  |  |  |  |  | 1 |
 | [URL](#url) | 5 |  |  |  |  |  | 5 |
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 204 | 51 | 20 | 4 | 62 | 174 | 515 |
+| **All** | 220 | 44 | 16 | 4 | 54 | 177 | 515 |
 
 ## Aggregate
 
 Same as Spark: `array_agg`, `avg`, `bit_and`, `bit_or`, `bit_xor`, `bool_and`, `bool_or`, `collect_list`, `collect_set`, `corr`, `count`, `covar_pop`, `covar_samp`, `max`, `mean`, `min`, `regr_avgx`, `regr_avgy`, `regr_intercept`, `regr_r2`, `regr_slope`, `regr_sxx`, `regr_sxy`, `regr_syy`, `stddev`, `stddev_pop`, `stddev_samp`, `try_sum`, `var_pop`, `var_samp`
 
-Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_construct_agg`, `count_if`, `count_min_sketch`, `every`, `first`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `max_by`, `min_by`, `mode`, `percentile`, `percentile_approx`, `percentile_disc`, `skewness`, `some`, `std`, `try_avg`, `variance`
+Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_and_agg`, `bitmap_construct_agg`, `bitmap_or_agg`, `count_if`, `count_min_sketch`, `every`, `first`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `max_by`, `min_by`, `mode`, `percentile`, `percentile_approx`, `percentile_disc`, `skewness`, `some`, `std`, `try_avg`, `variance`
 
 | Function | Status | Details |
 |---|---|---|
@@ -57,8 +57,6 @@ Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_construct_agg`, `co
 | `approx_count_distinct` | Different type | `decimal(20,0)`, Spark gives `bigint` |
 | `approx_top_k_accumulate` | Fails | no function `approx_top_k_estimate` |
 | `approx_top_k_combine` | Fails | no function `approx_top_k_accumulate` |
-| `bitmap_and_agg` | Fails | ParserError("Expected: ), found: 'F0' at Line: 1, Column: 65") |
-| `bitmap_or_agg` | Fails | ParserError("Expected: ), found: '10' at Line: 1, Column: 64") |
 | `first_value` | Partly | 2 of 3 examples. Fails: Error during planning: The function 'first\_value' expected 1 arguments but received 2. |
 | `grouping` | Different type | `int`, Spark gives `tinyint` |
 | `hll_sketch_agg` | Fails | no function `hll_sketch_estimate` |
@@ -91,17 +89,8 @@ Missing: `array_size`, `get`, `sequence`, `sort_array`
 
 ## Bitwise
 
-Same as Spark: `&`, `^`, `bit_count`, `bit_get`, `getbit`, `` | ``
+Same as Spark: `&`, `<<`, `>>`, `>>>`, `^`, `bit_count`, `bit_get`, `getbit`, `shiftleft`, `shiftright`, `shiftrightunsigned`, `` | ``, `~`
 
-| Function | Status | Details |
-|---|---|---|
-| `<<` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftLeft at Line: 1, Column: 10") |
-| `>>` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftRight at Line: 1, Column: 10") |
-| `>>>` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftRight at Line: 1, Column: 10") |
-| `shiftleft` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftLeft at Line: 1, Column: 10") |
-| `shiftright` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftRight at Line: 1, Column: 10") |
-| `shiftrightunsigned` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("No infix parser for token ShiftRight at Line: 1, Column: 10") |
-| `~` | Fails | Unsupported SQL unary operator BitwiseNot |
 
 ## CSV
 
@@ -123,13 +112,10 @@ Missing: `try_element_at`
 
 ## Conditional
 
-Same as Spark: `between`, `coalesce`, `if`, `ifnull`, `nanvl`, `nullif`, `nvl`, `nvl2`
+Same as Spark: `between`, `coalesce`, `if`, `ifnull`, `nanvl`, `nullif`, `nvl`, `nvl2`, `when`
 
 Missing: `nullifzero`, `zeroifnull`
 
-| Function | Status | Details |
-|---|---|---|
-| `when` | Different type | `double`, Spark gives `decimal(11,1)` |
 
 ## Conversion
 
@@ -167,8 +153,8 @@ Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`,
 | `minute` | Fails | Function 'minute' requires Timestamp, but received String (DataType: Utf8).. |
 | `now` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `second` | Fails | Function 'second' requires Timestamp, but received String (DataType: Utf8).. |
-| `session_window` | Fails | Schema error: No field named session\_window.start. Valid fields are tab.a, tab.b. |
-| `time_trunc` | Fails | Arrow type Time64(ns) has no Spark type |
+| `session_window` | Fails | Cannot resolve column `session_window.start`. Available columns: tab.a, tab.b |
+| `time_trunc` | Fails | Arrow type Time64(µs) has no Spark type |
 | `to_date` | Partly | 1 of 2 examples. Fails: Execution error: Error parsing timestamp from '2016-12-31' using format 'yyyy-MM-dd': input contains invalid char... |
 | `to_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `to_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
@@ -178,8 +164,8 @@ Missing: `convert_timezone`, `curdate`, `current_timezone`, `day`, `dayofmonth`,
 | `unix_millis` | Fails | no function `timestamp` |
 | `unix_seconds` | Fails | no function `timestamp` |
 | `weekday` | Fails | Function 'weekday' requires Date, but received String (DataType: Utf8).. |
-| `window` | Fails | Schema error: No field named window.start. Valid fields are tab.a, tab.b. |
-| `window_time` | Fails | Schema error: No field named window. Valid fields are tab.a, tab.b. |
+| `window` | Fails | Cannot resolve column `window.start`. Available columns: tab.a, tab.b |
+| `window_time` | Fails | Cannot resolve column `window`. Available columns: tab.a, tab.b |
 
 ## Generator
 
@@ -193,7 +179,7 @@ Missing: `collations`, `sql_keywords`
 | `inline_outer` | Partly | 1 of 4 examples. Missing: no function `inline_outer` |
 | `posexplode` | Partly | 1 of 4 examples. Missing: no function `posexplode` |
 | `posexplode_outer` | Partly | 1 of 4 examples. Missing: no function `posexplode_outer` |
-| `stack` | Partly | 1 of 2 examples. Fails: Error during planning: The first parameter of `stack` must be an integer literal, however "Int64(2)" is not one. |
+| `stack` | Fails | Generators such as stack are not supported in an expression |
 
 ## Hash
 
@@ -213,54 +199,47 @@ Missing: `from_json`, `get_json_object`, `json_object_keys`, `schema_of_json`
 
 ## Lambda
 
-Missing: `aggregate`, `filter`, `forall`, `map_filter`, `map_zip_with`, `reduce`, `transform`, `transform_keys`, `transform_values`, `zip_with`
+Missing: `aggregate`, `exists`, `filter`, `forall`, `map_filter`, `map_zip_with`, `reduce`, `transform`, `transform_keys`, `transform_values`, `zip_with`
 
 | Function | Status | Details |
 |---|---|---|
-| `array_sort` | Fails | Unsupported ast node in sqltorel: Lambda(LambdaFunction { params: Many([LambdaFunctionParameter { name: Ident { value: "left", quote\_styl... |
-| `exists` | Fails | ParserError("Expected: SELECT, VALUES, or a subquery in the query body, found: array at Line: 1, Column: 15") |
+| `array_sort` | Fails | array\_sort is not a higher-order function, so it cannot take a lambda |
 
 ## Map
 
-Same as Spark: `map_entries`, `map_from_entries`, `map_keys`, `map_values`, `str_to_map`
+Same as Spark: `map`, `map_entries`, `map_from_arrays`, `map_from_entries`, `map_keys`, `map_values`, `str_to_map`
 
 Missing: `map_concat`, `map_contains_key`
 
-| Function | Status | Details |
-|---|---|---|
-| `map` | Different type | `map<double,string>`, Spark gives `map<decimal(2,1),string>` |
-| `map_from_arrays` | Different type | `map<double,string>`, Spark gives `map<decimal(2,1),string>` |
 
 ## Math
 
-Same as Spark: `*`, `+`, `-`, `/`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `cbrt`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `width_bucket`
+Same as Spark: `*`, `+`, `-`, `/`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `bround`, `cbrt`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `width_bucket`
 
 Missing: `conv`, `e`, `sign`, `try_add`, `try_divide`, `try_mod`, `try_multiply`, `try_subtract`, `uniform`
 
 | Function | Status | Details |
 |---|---|---|
-| `%` | Different type | `double`, Spark gives `decimal(2,1)` |
-| `abs` | Partly | 1 of 2 examples. Fails: This feature is not implemented: Unsupported Interval Expression with last\_field Some(Month) |
-| `bround` | Partly | 1 of 2 examples. Different type: `double`, Spark gives `decimal(2,0)` |
-| `ceil` | Partly | 1 of 4 examples. Different type: `bigint`, Spark gives `decimal(1,0)` |
-| `ceiling` | Partly | 1 of 4 examples. Different type: `bigint`, Spark gives `decimal(1,0)` |
-| `div` | Fails | Operator DIV is not yet supported |
-| `floor` | Partly | 1 of 4 examples. Different type: `bigint`, Spark gives `decimal(1,0)` |
-| `mod` | Different type | `double`, Spark gives `decimal(2,1)` |
-| `round` | Different type | `double`, Spark gives `decimal(2,0)` |
+| `%` | Partly | 1 of 2 examples. Different type: `decimal(11,1)`, Spark gives `decimal(2,1)` |
+| `abs` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'abs' expects Numeric but received Interval(YearMonth). |
+| `ceil` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'ceil' expects 1 arguments but received 2. |
+| `ceiling` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'ceil' expects 1 arguments but received 2. |
+| `div` | Partly | 1 of 2 examples. Fails: Error during planning: Cannot get result type for temporal operation Interval(MonthDayNano) / Interval(MonthDayNa... |
+| `floor` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'floor' expects 1 arguments but received 2. |
+| `mod` | Partly | 1 of 2 examples. Different type: `decimal(11,1)`, Spark gives `decimal(2,1)` |
+| `round` | Different type | `decimal(2,1)`, Spark gives `decimal(2,0)` |
 | `signum` | Partly | 1 of 2 examples. Fails: Error during planning: Failed to coerce arguments to satisfy a call to 'signum' function: coercion from Interval(... |
 | `unhex` | Fails | There is no built-in encoding named 'UTF-8', currently supported encodings are: base64, base64pad, hex |
 
 ## Other
 
-Same as Spark: `bitmap_bit_position`, `bitmap_bucket_number`, `raise_error`, `uuid`, `version`
+Same as Spark: `bitmap_bit_position`, `bitmap_bucket_number`, `bitmap_count`, `raise_error`, `uuid`, `version`
 
 Missing: `aes_decrypt`, `aes_encrypt`, `approx_top_k_estimate`, `current_catalog`, `current_database`, `current_schema`, `current_user`, `hll_sketch_estimate`, `input_file_block_length`, `input_file_block_start`, `java_method`, `kll_sketch_get_n_bigint`, `kll_sketch_get_n_double`, `kll_sketch_get_n_float`, `kll_sketch_get_quantile_bigint`, `kll_sketch_get_quantile_double`, `kll_sketch_get_quantile_float`, `kll_sketch_get_rank_bigint`, `kll_sketch_get_rank_double`, `kll_sketch_get_rank_float`, `kll_sketch_to_string_bigint`, `kll_sketch_to_string_double`, `kll_sketch_to_string_float`, `monotonically_increasing_id`, `reflect`, `session_user`, `spark_partition_id`, `theta_sketch_estimate`, `try_aes_decrypt`, `try_reflect`, `typeof`, `user`
 
 | Function | Status | Details |
 |---|---|---|
 | `assert_true` | Fails | Failed to coerce arguments to satisfy a call to 'assert\_true' function: coercion from Boolean to the signature Exact(Boolean, Utf8) failed. |
-| `bitmap_count` | Fails | ParserError("Expected: ), found: '1010' at Line: 1, Column: 23") |
 | `hll_union` | Fails | no function `hll_sketch_estimate` |
 | `input_file_name` | Fails | input\_file\_name() is source dependent and cannot be evaluated directly |
 | `kll_sketch_merge_bigint` | Fails | no function `kll_sketch_to_string_bigint` |
@@ -272,20 +251,18 @@ Missing: `aes_decrypt`, `aes_encrypt`, `approx_top_k_estimate`, `current_catalog
 
 ## Predicate
 
-Same as Spark: `<`, `<=`, `<=>`, `=`, `==`, `>`, `>=`, `and`, `equal_null`, `in`, `isnan`, `not`, `or`
+Same as Spark: `!`, `<`, `<=`, `<=>`, `=`, `==`, `>`, `>=`, `and`, `equal_null`, `in`, `isnan`, `not`, `or`, `regexp_like`
 
 Missing: `isnotnull`, `isnull`, `regexp`, `rlike`
 
 | Function | Status | Details |
 |---|---|---|
-| `!` | Fails | Unsupported SQL unary operator BangNot |
-| `ilike` | Partly | 1 of 4 examples. Fails: Schema error: No field named s. |
-| `like` | Partly | 1 of 4 examples. Fails: Schema error: No field named s. |
-| `regexp_like` | Partly | 1 of 2 examples. Fails: SQL error: ParserError("Expected: ), found: '%SystemDrive%\\\\Users.\*' at Line: 1, Column: 51") |
+| `ilike` | Partly | 2 of 4 examples. Fails: Error during planning: Cannot resolve column `S`. Available columns: none |
+| `like` | Partly | 2 of 4 examples. Fails: Error during planning: Cannot resolve column `S`. Available columns: none |
 
 ## String
 
-Same as Spark: `ascii`, `base64`, `char`, `char_length`, `character_length`, `chr`, `concat_ws`, `contains`, `elt`, `encode`, `find_in_set`, `format_string`, `initcap`, `instr`, `is_valid_utf8`, `len`, `length`, `lower`, `ltrim`, `luhn_check`, `make_valid_utf8`, `octet_length`, `printf`, `repeat`, `replace`, `right`, `rtrim`, `soundex`, `space`, `split_part`, `substr`, `substring`, `substring_index`, `to_binary`, `translate`, `try_to_binary`, `unbase64`, `upper`
+Same as Spark: `ascii`, `base64`, `char`, `char_length`, `character_length`, `chr`, `concat_ws`, `contains`, `elt`, `encode`, `find_in_set`, `format_string`, `initcap`, `instr`, `is_valid_utf8`, `len`, `length`, `lower`, `ltrim`, `luhn_check`, `make_valid_utf8`, `octet_length`, `printf`, `quote`, `repeat`, `replace`, `right`, `rtrim`, `soundex`, `space`, `split_part`, `substr`, `substring`, `substring_index`, `to_binary`, `translate`, `trim`, `try_to_binary`, `unbase64`, `upper`
 
 Missing: `collation`, `format_number`, `lcase`, `mask`, `randstr`, `regexp_extract`, `regexp_extract_all`, `regexp_substr`, `sentences`, `split`, `to_number`, `to_varchar`, `try_to_number`, `try_validate_utf8`, `ucase`, `validate_utf8`
 
@@ -302,14 +279,12 @@ Missing: `collation`, `format_number`, `lcase`, `mask`, `randstr`, `regexp_extra
 | `lpad` | Partly | 3 of 5 examples. Fails: Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Binary to Utf8View caused ... |
 | `overlay` | Partly | 4 of 8 examples. Different result: `Spark_SQL`, Spark gives `537061726b5f53514c` |
 | `position` | Partly | 1 of 3 examples. Different result: `0`, Spark gives `4` |
-| `quote` | Fails | TokenizerError("Unterminated string literal at Line: 1, Column: 21") |
 | `regexp_count` | Different type | `bigint`, Spark gives `int` |
-| `regexp_instr` | Fails | ParserError("Expected: ), found: \"\\abc\" at Line: 1, Column: 22") |
-| `regexp_replace` | Different result | `100-200`, Spark gives `num-num` |
+| `regexp_instr` | Different type | `bigint`, Spark gives `int` |
+| `regexp_replace` | Different result | `num-200`, Spark gives `num-num` |
 | `rpad` | Partly | 3 of 5 examples. Fails: Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Binary to Utf8View caused ... |
 | `startswith` | Partly | 3 of 5 examples. Fails: Error during planning: Function 'starts\_with' requires String, but received Binary (DataType: Binary). Hint: Bina... |
 | `to_char` | Fails | Failed to coerce arguments to satisfy a call to 'to\_char' function: coercion from Int32, Utf8 to the signature OneOf(Exact(Date32, Utf8),... |
-| `trim` | Partly | 5 of 8 examples. Fails: SQL error: ParserError("Expected: ), found: ' SparkSQL ' at Line: 1, Column: 23") |
 
 ## Struct
 

@@ -14,7 +14,7 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 Comet Unplugged runs Spark SQL on [Apache DataFusion Ballista], with no Spark and no JVM. It is
 Ballista's scheduler and executor, set up to behave like Spark:
 
-- It parses SQL with the Spark SQL dialect.
+- It parses and plans SQL with a [parser and planner for Spark SQL](crates/sql/VENDORED.md).
 - It uses the Spark-compatible functions of [datafusion-spark] instead of DataFusion's functions
   of the same names.
 - It defaults to Spark 4's null ordering and ANSI mode.

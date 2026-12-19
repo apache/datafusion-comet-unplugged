@@ -16,6 +16,9 @@ cargo clippy --all-targets -- -D warnings
 cargo test
 ```
 
+`cargo test --workspace --all-features` also tests `crates/sql`, the [copy](crates/sql/VENDORED.md) of
+datafusion-spark-sql. CI does not.
+
 ## Comparing with Spark
 
 `tests/coverage/coverage.py` runs queries on `comet-connect`, and compares the rows and their types with

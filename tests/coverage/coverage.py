@@ -187,7 +187,7 @@ NOT_IMPLEMENTED = re.compile(
     r"No function matches|coerce|no answer after|UNAVAILABLE|not found|No field named", re.I)
 # PySpark could not read Spark's answer: an interval inside an array, or a year after 9999.
 UNREADABLE = re.compile(r"fromInternal is not implemented|^year -?\d+ is out of range|^date value out of range")
-NO_FUNCTION = re.compile(r"(?:Invalid function|[Tt]able function) '?(\w+)'?")
+NO_FUNCTION = re.compile(r"(?:Invalid function|[Uu]nknown function|[Tt]able function(?: not found:)?) ['`]?(\w+)['`]?")
 
 
 def compare(spark, ours, sql="", ordered=False):
