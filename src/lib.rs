@@ -28,6 +28,7 @@ pub mod interval;
 mod jackson;
 pub mod json;
 pub mod lambda;
+pub mod lazy;
 pub mod logging;
 pub mod optimizer;
 mod options;
@@ -93,6 +94,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
     // Last, after the rule that coerces arguments.
     builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
+    builder = builder.with_analyzer_rule(Arc::new(lazy::LazyEvaluation));
     let mut state = builder.build();
     let extra = functions::spark_extra_functions();
     for f in extra

@@ -7,8 +7,8 @@
 use std::sync::Arc;
 
 use datafusion::arrow::array::{
-    Array, ArrayRef, AsArray, Float64Array, GenericListArray, Int64Array, NullArray,
-    OffsetSizeTrait, UInt64Builder,
+    Array, ArrayRef, AsArray, Float64Array, GenericListArray, Int64Array, MapArray, NullArray,
+    OffsetSizeTrait, StructArray, UInt64Builder,
 };
 use datafusion::arrow::compute;
 use datafusion::arrow::compute::kernels::numeric::{
@@ -691,6 +691,27 @@ impl ScalarUDFImpl for ElementAt {
         let ansi = args.config_options.execution.enable_ansi_mode && !self.tolerant;
         let rows = args.number_rows;
         if matches!(args.args[0].data_type(), DataType::Map(..)) {
+            if args.args[1].data_type().is_floating() {
+                let maps = args.args[0].to_array(rows)?;
+                let maps = maps.as_map();
+                let DataType::Map(field, sorted) = maps.data_type() else {
+                    unreachable!("the argument is a map")
+                };
+                let (fields, mut columns, nulls) = maps.entries().clone().into_parts();
+                columns[0] = positive_zeros(&columns[0]);
+                let maps = MapArray::try_new(
+                    Arc::clone(field),
+                    maps.offsets().clone(),
+                    StructArray::try_new(fields, columns, nulls)?,
+                    maps.nulls().cloned(),
+                    *sorted,
+                )?;
+                let keys = positive_zeros(&args.args[1].to_array(rows)?);
+                args.args = vec![
+                    ColumnarValue::Array(Arc::new(maps)),
+                    ColumnarValue::Array(keys),
+                ];
+            }
             // The values of each map for the key: one, or none if the map does not have it.
             let types = args.args.iter().map(|a| a.data_type()).collect::<Vec<_>>();
             let found = self.map_extract.return_type(&types)?;
@@ -731,6 +752,21 @@ impl ScalarUDFImpl for ElementAt {
             take_items(as_list_array(&arrays)?, indexes, position)?
         };
         Ok(ColumnarValue::Array(items))
+    }
+}
+
+/// Floating point `keys` with 0.0 for -0.0, which is the same key in Spark.
+fn positive_zeros(keys: &ArrayRef) -> ArrayRef {
+    match keys.data_type() {
+        DataType::Float32 => Arc::new(
+            keys.as_primitive::<Float32Type>()
+                .unary::<_, Float32Type>(|x| x + 0.0),
+        ),
+        DataType::Float64 => Arc::new(
+            keys.as_primitive::<Float64Type>()
+                .unary::<_, Float64Type>(|x| x + 0.0),
+        ),
+        _ => Arc::clone(keys),
     }
 }
 

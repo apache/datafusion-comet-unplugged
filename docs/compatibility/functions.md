@@ -51,10 +51,10 @@ read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`
 | Group | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
 | [Aggregate](#aggregate) | 53 | 11 |  |  | 10 | 2 | 76 |
-| [Array](#array) | 23 | 1 | 1 |  |  |  | 25 |
+| [Array](#array) | 24 |  | 1 |  |  |  | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) | 3 |  |  |  |  |  | 3 |
-| [Collection](#collection) | 4 | 1 | 1 |  |  |  | 6 |
+| [Collection](#collection) | 5 | 1 |  |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
 | [Date and time](#date-and-time) | 49 | 13 | 3 |  | 7 | 3 | 75 |
@@ -73,7 +73,7 @@ read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 363 | 53 | 6 |  | 33 | 60 | 515 |
+| **All** | 365 | 52 | 5 |  | 33 | 60 | 515 |
 
 ## Aggregate
 
@@ -107,11 +107,10 @@ Missing: `approx_top_k`, `count_min_sketch`
 
 ## Array
 
-Same as Spark: `array`, `array_compact`, `array_contains`, `array_distinct`, `array_except`, `array_insert`, `array_intersect`, `array_join`, `array_max`, `array_min`, `array_position`, `array_prepend`, `array_remove`, `array_repeat`, `array_size`, `array_union`, `arrays_overlap`, `flatten`, `get`, `sequence`, `shuffle`, `slice`, `sort_array`
+Same as Spark: `array`, `array_append`, `array_compact`, `array_contains`, `array_distinct`, `array_except`, `array_insert`, `array_intersect`, `array_join`, `array_max`, `array_min`, `array_position`, `array_prepend`, `array_remove`, `array_repeat`, `array_size`, `array_union`, `arrays_overlap`, `flatten`, `get`, `sequence`, `shuffle`, `slice`, `sort_array`
 
 | Function | Status | Details |
 |---|---|---|
-| `array_append` | Partly | 2 of 3 examples. Different result: `2`, Spark gives `NULL` |
 | `arrays_zip` | Different type | `array<struct<1:int,2:int>>`, Spark gives `array<struct<0:int,1:int>>` |
 
 ## Bitwise
@@ -126,11 +125,10 @@ Same as Spark: `from_csv`, `schema_of_csv`, `to_csv`
 
 ## Collection
 
-Same as Spark: `concat`, `element_at`, `size`, `try_element_at`
+Same as Spark: `cardinality`, `concat`, `element_at`, `size`, `try_element_at`
 
 | Function | Status | Details |
 |---|---|---|
-| `cardinality` | Different type | `decimal(20,0)`, Spark gives `int` |
 | `reverse` | Partly | 1 of 2 examples. Different result: `]3 ,4 ,1 ,2[`, Spark gives `[3, 4, 1, 2]` |
 
 ## Conditional

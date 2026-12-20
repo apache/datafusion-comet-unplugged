@@ -28,6 +28,9 @@ use crate::udf::{function, Arg, Call};
 pub fn collection_functions() -> Vec<Arc<ScalarUDF>> {
     vec![
         function("array_size", &[Arg::Any], 0, array_size_type, array_size),
+        function("size", &[Arg::Any], 0, size_type, size),
+        function("cardinality", &[Arg::Any], 0, size_type, size),
+        array_append(),
         array_prepend(),
         Arc::new(ScalarUDF::new_from_impl(SparkArray {
             inner: datafusion_spark::function::array::array(),
@@ -58,6 +61,33 @@ fn array_size(call: &Call) -> Result<ArrayRef> {
         sizes.collect(),
         arrays.nulls().cloned(),
     )))
+}
+
+fn size_type(args: &[DataType]) -> Result<DataType> {
+    match &args[0] {
+        DataType::List(_) | DataType::Map(..) | DataType::Null => Ok(DataType::Int32),
+        other => plan_err!(
+            "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] size takes an array or a map, not {other}. \
+             SQLSTATE: 42K09"
+        ),
+    }
+}
+
+/// The number of items or entries, which for NULL is NULL in ANSI mode, and -1 without it.
+fn size(call: &Call) -> Result<ArrayRef> {
+    let collection = &call.args[0];
+    let of_null = (!call.ansi).then_some(-1);
+    let offsets = match collection.data_type() {
+        DataType::List(_) => collection.as_list::<i32>().offsets(),
+        DataType::Map(..) => collection.as_map().offsets(),
+        _ => return Ok(Arc::new(Int32Array::from(vec![of_null; call.rows]))),
+    };
+    let sizes = offsets.lengths().enumerate();
+    let sizes = sizes.map(|(row, n)| match collection.is_null(row) {
+        true => of_null,
+        false => Some(n as i32),
+    });
+    Ok(Arc::new(sizes.collect::<Int32Array>()))
 }
 
 /// `array` and `item`, with the items of both cast to the wider of their types.
@@ -95,36 +125,41 @@ pub fn with_common_item(
     ))
 }
 
+pub fn array_append() -> Arc<ScalarUDF> {
+    let returns = |args: &[DataType]| Ok(args[0].clone());
+    function("array_append", &[Arg::Any; 2], 0, returns, |call| {
+        with_item(call, true)
+    })
+}
+
 pub fn array_prepend() -> Arc<ScalarUDF> {
-    function(
-        "array_prepend",
-        &[Arg::Any, Arg::Any],
-        0,
-        |args| Ok(args[0].clone()),
-        |call| {
-            let arrays = Elements::new(&call.args[0])?;
-            let items = &call.args[1];
-            let both = concat(&[arrays.values.as_ref(), items.as_ref()])?;
-            let mut indices = vec![];
-            let mut lengths = vec![];
-            for (row, (start, n)) in arrays.starts().into_iter().zip(&arrays.lengths).enumerate() {
-                if call.args[0].is_null(row) {
-                    lengths.push(0);
-                    continue;
-                }
-                indices.push((arrays.values.len() + row) as u32);
-                indices.extend(start as u32..(start + n) as u32);
-                lengths.push(n + 1);
-            }
-            let values = take(&both, &UInt32Array::from(indices), None)?;
-            list(
-                call.return_type,
-                &lengths,
-                values,
-                call.args[0].nulls().cloned(),
-            )
-        },
-    )
+    let returns = |args: &[DataType]| Ok(args[0].clone());
+    function("array_prepend", &[Arg::Any; 2], 0, returns, |call| {
+        with_item(call, false)
+    })
+}
+
+/// The arrays of the first argument with the items of the second as their first or `last` ones.
+fn with_item(call: &Call, last: bool) -> Result<ArrayRef> {
+    let arrays = Elements::new(&call.args[0])?;
+    let items = &call.args[1];
+    let both = concat(&[arrays.values.as_ref(), items.as_ref()])?;
+    let mut indices = vec![];
+    let mut lengths = vec![];
+    for (row, (start, n)) in arrays.starts().into_iter().zip(&arrays.lengths).enumerate() {
+        if call.args[0].is_null(row) {
+            lengths.push(0);
+            continue;
+        }
+        let item = (arrays.values.len() + row) as u32;
+        indices.extend((!last).then_some(item));
+        indices.extend(start as u32..(start + n) as u32);
+        indices.extend(last.then_some(item));
+        lengths.push(n + 1);
+    }
+    let values = take(&both, &UInt32Array::from(indices), None)?;
+    let nulls = call.args[0].nulls().cloned();
+    list(call.return_type, &lengths, values, nulls)
 }
 
 pub fn map_contains_key(map: Expr, key: Expr, schema: &DFSchema) -> Result<Expr> {
