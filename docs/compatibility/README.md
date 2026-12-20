@@ -30,7 +30,7 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 | `expressions/aggregate` | 408 | 551 | 74% |
 | `expressions/array` | 735 | 1055 | 70% |
 | `expressions/bitwise` | 18 | 18 | 100% |
-| `expressions/cast` | 291 | 321 | 91% |
+| `expressions/cast` | 288 | 321 | 90% |
 | `expressions/conditional` | 152 | 214 | 71% |
 | `expressions/csv` | 0 | 19 | 0% |
 | `expressions/datetime` | 436 | 766 | 57% |
@@ -50,7 +50,7 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 | `join` | 54 | 56 | 96% |
 | `operators` | 70 | 92 | 76% |
 | `windows` | 149 | 199 | 75% |
-| **All** | 3889 | 5397 | 72% |
+| **All** | 3886 | 5397 | 72% |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->
 

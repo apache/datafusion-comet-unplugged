@@ -649,11 +649,11 @@
    5
   ],
   "expressions/cast/cast_string_to_decimal_integral_digits.sql": [
-   2,
+   1,
    2
   ],
   "expressions/cast/cast_string_to_decimal_integral_digits_ansi.sql": [
-   22,
+   20,
    22
   ],
   "expressions/cast/cast_string_to_decimal_unicode_digits.sql": [
