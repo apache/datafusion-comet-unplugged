@@ -16,7 +16,7 @@ SQL has an ORDER BY.
 import contextlib
 import io
 
-from pyspark.sql import Window, functions as F
+from pyspark.sql import Window, functions as F, types as T
 
 
 def setup(spark):
@@ -288,6 +288,7 @@ FEATURES = {
         "DataFrame": {
             "`select`, `filter`, `withColumn`": lambda s, d: emp(s).filter("id > 1").withColumn("x", F.col("id") * 2).select("x"),
             "`select` with `from_csv` and `struct.*`": lambda s, d: emp(s).select(F.from_csv(F.to_csv(F.struct("id", "name")), "i INT, n STRING").alias("r")).select("r.*"),
+            "`from_json` with a `StructType`": lambda s, d: emp(s).select(F.from_json(F.to_json(F.struct("id", "name")), T.StructType([T.StructField("id", T.IntegerType()), T.StructField("name", T.StringType())])).alias("r")).select("r.*"),
             "`groupBy`, `agg`": lambda s, d: emp(s).groupBy("dept").agg(F.sum("salary"), F.count("*")),
             "`rollup`, `cube`": lambda s, d: emp(s).where("id < 4").cube("dept").count(),
             "`groupBy().pivot`": lambda s, d: emp(s).groupBy("id").pivot("dept", ["eng", "ops"]).sum("salary"),

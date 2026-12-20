@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
-//! Spark's generators `explode`, `posexplode`, `inline`, their `_outer` forms, and `stack`, as
+//! Spark's generators `explode`, `posexplode`, `inline`, their `_outer` forms, `stack` and `json_tuple`, as
 //! unnesting plans, and as table functions for SQL such as `SELECT * FROM explode(array(1, 2))`.
 //!
 //! A table function returns a view, which the SQL planner inlines, so a plan that uses one holds
@@ -23,11 +23,13 @@ use datafusion::logical_expr::{
 };
 use datafusion::optimizer::simplify_expressions::ExprSimplifier;
 
+use crate::json;
+
 const GENERATED: &str = "__generated";
 const POSITION: &str = "__generated_pos";
 
 /// The names of Spark's generators.
-pub const GENERATORS: [&str; 7] = [
+pub const GENERATORS: [&str; 8] = [
     "explode",
     "explode_outer",
     "posexplode",
@@ -35,6 +37,7 @@ pub const GENERATORS: [&str; 7] = [
     "inline",
     "inline_outer",
     "stack",
+    "json_tuple",
 ];
 
 fn plan_err<T>(msg: impl Into<String>) -> Result<T> {
@@ -55,8 +58,8 @@ pub struct Generator {
     function: String,
     with_position: bool,
     outer: bool,
-    /// The array or map whose elements become rows. `stack` is planned as `inline` of an array
-    /// of structs.
+    /// The array or map whose elements become rows. `stack` and `json_tuple` are planned as
+    /// `inline` of an array of structs.
     arg: Expr,
     /// The names an alias gave the generated columns, if any.
     pub names: Vec<String>,
@@ -73,7 +76,7 @@ impl Generator {
     ) -> Result<Option<Self>> {
         let function = function.to_ascii_lowercase();
         let (with_position, outer) = match function.as_str() {
-            "explode" | "inline" | "stack" => (false, false),
+            "explode" | "inline" | "stack" | "json_tuple" => (false, false),
             "explode_outer" | "inline_outer" => (false, true),
             "posexplode" => (true, false),
             "posexplode_outer" => (true, true),
@@ -81,6 +84,8 @@ impl Generator {
         };
         let arg = if function == "stack" {
             stack_rows(args, schema, functions)?
+        } else if function == "json_tuple" {
+            json::tuple_rows(args, schema, |names| scalar(functions, "make_array", names))?
         } else {
             let [arg] = <[Expr; 1]>::try_from(args)
                 .map_err(|_| DataFusionError::Plan(format!("{function} takes one argument")))?;
@@ -102,7 +107,8 @@ impl Generator {
     }
 
     fn is_inline(&self) -> bool {
-        self.function.starts_with("inline") || self.function == "stack"
+        self.function.starts_with("inline")
+            || ["stack", "json_tuple"].contains(&self.function.as_str())
     }
 
     /// Unnests the generator's rows from each row of `input`. Returns the plan, which keeps the

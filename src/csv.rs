@@ -11,22 +11,21 @@ use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 
 use datafusion::arrow::array::{
-    new_null_array, Array, ArrayRef, AsArray, StringArray, StringBuilder, StructArray,
+    new_null_array, Array, ArrayRef, AsArray, Int64Array, StringArray, StringBuilder, StructArray,
 };
 use datafusion::arrow::compute::cast as arrow_cast;
-use datafusion::arrow::datatypes::{
-    DataType, Date32Type, Field, TimeUnit, TimestampMicrosecondType,
-};
+use datafusion::arrow::datatypes::{DataType, Field, TimeUnit};
 use datafusion::common::config::ConfigOptions;
-use datafusion::common::{
-    exec_err, not_impl_err, plan_err, DFSchema, DataFusionError, Result, ScalarValue,
-};
+use datafusion::common::{exec_err, plan_err, DFSchema, DataFusionError, Result, ScalarValue};
 use datafusion::logical_expr::{lit, Expr, ExprSchemable, ScalarUDF};
 
-use crate::cast::{constant, text_of, Caster};
-use crate::connect::{arrow_type, catalog_string, parse_schema};
-use crate::datetime::{utc, Pattern, Zone};
-use crate::time::{parse_dates, parse_local_times, parse_times};
+use crate::cast::Caster;
+use crate::connect::catalog_string;
+use crate::datetime::Zone;
+use crate::options::{
+    check_corrupt_record, item_type, mismatch, return_type_expr, sample, schema_argument,
+    take_arguments, Options, TimeFormats, TimeReader,
+};
 use crate::udf::{function, Arg, Call};
 
 /// The functions that plans have. Their last argument is a list of the names and values of the
@@ -43,11 +42,13 @@ fn to_csv() -> Arc<ScalarUDF> {
 
 fn from_csv() -> Arc<ScalarUDF> {
     static FUNCTION: LazyLock<Arc<ScalarUDF>> = LazyLock::new(|| {
-        let item = |args: &[DataType]| match &args[1] {
-            DataType::List(item) => Ok(item.data_type().clone()),
-            _ => plan_err!("from_csv takes a list of the type to return"),
-        };
-        function("from_csv", &[Arg::Any; 3], 0, item, read)
+        function(
+            "from_csv",
+            &[Arg::Any; 3],
+            0,
+            |args| item_type(&args[1]),
+            read,
+        )
     });
     Arc::clone(&FUNCTION)
 }
@@ -60,99 +61,37 @@ pub fn plan(
     config: &ConfigOptions,
 ) -> Result<Expr> {
     let least = if name == "from_csv" { 2 } else { 1 };
-    if !(least..=least + 1).contains(&args.len()) {
-        return plan_err!(
-            "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `{name}` requires {least} or {} parameters but \
-             the actual number is {}. SQLSTATE: 42605",
-            least + 1,
-            args.len()
-        );
-    }
+    let (args, map) = take_arguments(name, args, least)?;
+    let given = args[0].get_type(schema)?;
+    let options = Options::plan(map, config)?;
+    let settings = Settings::new(&options)?;
     let mut args = args.into_iter();
     let value = args.next().expect("there is at least one argument");
-    let given = value.get_type(schema)?;
-    let mismatch = |expected: &str| {
-        plan_err!(
-            "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve `{name}` due to data type \
-             mismatch: it takes {expected}, not {}. SQLSTATE: 42K09",
-            catalog_string(&given)
-        )
-    };
-    let type_argument = (name == "from_csv").then(|| args.next()).flatten();
-    let pairs = options_of(args.next(), config)?;
-    let options = Options::parse(&pairs)?;
-    let pairs = pairs.into_iter().flat_map(|(k, v)| [k, v]);
-    let pairs: Vec<ScalarValue> = pairs.map(|s| ScalarValue::Utf8(Some(s))).collect();
-    let pairs = ScalarValue::List(ScalarValue::new_list_nullable(&pairs, &DataType::Utf8));
     match name {
         "to_csv" => match given {
             DataType::Null => Ok(lit(ScalarValue::Utf8(None))),
-            DataType::Struct(_) => Ok(to_csv().call(vec![value, lit(pairs)])),
-            _ => mismatch("a struct"),
+            DataType::Struct(_) => Ok(to_csv().call(vec![value, options.to_expr()])),
+            _ => mismatch(name, "a struct", &given),
         },
         "from_csv" => {
             if !(given.is_string() || given.is_null()) {
-                return mismatch("a string");
+                return mismatch(name, "a string", &given);
             }
-            let to = type_argument.expect("there are two arguments");
-            let Some(text) = text_of(to, config)? else {
-                return plan_err!("[UNEXPECTED_NULL] The schema of from_csv is NULL");
-            };
-            let to = arrow_type(&parse_schema(&text)?)?;
-            let to = checked_schema(&to, &options)?;
+            let to = args.next().expect("there are two arguments");
+            let to = checked_schema(&schema_argument(name, to, config)?, &settings)?;
             let value = value.cast_to(&DataType::Utf8, schema)?;
-            let to = DataType::List(Arc::new(Field::new_list_field(to, true)));
-            let to = lit(ScalarValue::try_from(&to)?);
-            Ok(from_csv().call(vec![value, to, lit(pairs)]))
+            Ok(from_csv().call(vec![value, return_type_expr(to)?, options.to_expr()]))
         }
         _ => {
-            if !(given.is_string() || given.is_null()) {
-                return mismatch("a string");
-            }
-            let Some(text) = text_of(value, config)? else {
-                return plan_err!(
-                    "[DATATYPE_MISMATCH.UNEXPECTED_NULL] Cannot resolve \"schema_of_csv(NULL)\" \
-                     due to data type mismatch: The csv must not be null. SQLSTATE: 42K09"
-                );
-            };
+            let text = sample(name, value, &given, config)?;
             let zone = config.execution.time_zone.as_ref().map(|z| z.as_str());
-            Ok(lit(infer_schema(&text, &options, zone)?))
+            Ok(lit(infer_schema(&text, &settings, zone)?))
         }
     }
-}
-
-/// The names and values in the `map()` of options.
-fn options_of(map: Option<Expr>, config: &ConfigOptions) -> Result<Vec<(String, String)>> {
-    let Some(map) = map else {
-        return Ok(vec![]);
-    };
-    let Ok(ScalarValue::Map(map)) = constant(map, config) else {
-        return plan_err!(
-            "[INVALID_OPTIONS.NON_MAP_FUNCTION] Invalid options: Must use the `map()` function for \
-             options. SQLSTATE: 42K06"
-        );
-    };
-    let (keys, values) = (map.keys(), map.values());
-    if !map.is_empty() && !(keys.data_type().is_string() && values.data_type().is_string()) {
-        return plan_err!(
-            "[INVALID_OPTIONS.NON_STRING_TYPE] Invalid options: A type of keys and values in \
-             `map()` must be string, but got \"{}\". SQLSTATE: 42K06",
-            catalog_string(map.data_type())
-        );
-    }
-    let (keys, values) = (
-        arrow_cast(keys, &DataType::Utf8)?,
-        arrow_cast(values, &DataType::Utf8)?,
-    );
-    let (keys, values) = (keys.as_string::<i32>(), values.as_string::<i32>());
-    let pairs = keys.iter().zip(values);
-    Ok(pairs
-        .filter_map(|(k, v)| Some((k?.to_string(), v?.to_string())))
-        .collect())
 }
 
 /// `to`, if it is a type that `from_csv` can return.
-fn checked_schema(to: &DataType, options: &Options) -> Result<DataType> {
+fn checked_schema(to: &DataType, settings: &Settings) -> Result<DataType> {
     let DataType::Struct(fields) = to else {
         return plan_err!(
             "[INVALID_SCHEMA.NON_STRUCT_TYPE] The input schema is not a valid schema string. The \
@@ -160,17 +99,10 @@ fn checked_schema(to: &DataType, options: &Options) -> Result<DataType> {
             catalog_string(to)
         );
     };
+    check_corrupt_record(fields, &settings.corrupt_record)?;
     for field in fields {
         use DataType::*;
         let t = field.data_type();
-        if field.name() == &options.corrupt_record && !t.is_string() {
-            return plan_err!(
-                "[INVALID_CORRUPT_RECORD_TYPE] The column `{}` for corrupt records must have the \
-                 nullable STRING type, but got \"{}\". SQLSTATE: 42804",
-                field.name(),
-                catalog_string(t)
-            );
-        }
         let is_read = t.is_numeric()
             || t.is_string()
             || matches!(t, Boolean | Binary | Date32 | Timestamp(..));
@@ -204,13 +136,11 @@ struct Dialect {
     empty_value: (String, String),
 }
 
+/// What the options say.
 #[derive(Debug)]
-struct Options {
+struct Settings {
     dialect: Dialect,
-    date_format: Option<String>,
-    timestamp_format: Option<String>,
-    timestamp_ntz_format: Option<String>,
-    time_zone: Option<String>,
+    formats: TimeFormats,
     nan: String,
     positive_infinity: String,
     negative_infinity: String,
@@ -219,22 +149,10 @@ struct Options {
     prefer_date: bool,
 }
 
-impl Options {
-    fn parse(pairs: &[(String, String)]) -> Result<Self> {
-        let get = |name: &str| {
-            // The last one counts.
-            let mut found = pairs.iter().rev();
-            let found = found.find(|(k, _)| k.eq_ignore_ascii_case(name));
-            found.map(|(_, v)| v.clone())
-        };
-        let flag = |name: &str, default: bool| match get(name) {
-            None => Ok(default),
-            Some(v) if v.eq_ignore_ascii_case("true") => Ok(true),
-            Some(v) if v.eq_ignore_ascii_case("false") => Ok(false),
-            Some(_) => plan_err!("{name} flag can be true or false"),
-        };
+impl Settings {
+    fn new(options: &Options) -> Result<Self> {
         let character = |name: &str, default: char| {
-            let Some(value) = get(name) else {
+            let Some(value) = options.get(name) else {
                 return Ok(default);
             };
             let mut chars = value.chars();
@@ -247,66 +165,37 @@ impl Options {
                 ),
             }
         };
-        // Spark also takes the region, as in `en-US`.
-        if let Some(locale) = get("locale").filter(|l| !l.to_lowercase().starts_with("en")) {
-            return not_impl_err!("The locale {locale} in the options of CSV");
-        }
-        let separator = get("sep").or_else(|| get("delimiter"));
+        options.check_locale()?;
+        let separator = options.get("sep").or_else(|| options.get("delimiter"));
         let separator = unescape(&separator.unwrap_or_else(|| ",".into()))?;
-        let mode = get("mode").unwrap_or_default().to_uppercase();
-        if mode == "DROPMALFORMED" {
-            return plan_err!(
-                "[PARSE_MODE_UNSUPPORTED] The function `from_csv` doesn't support the DROPMALFORMED \
-                 mode. Acceptable modes are PERMISSIVE and FAILFAST. SQLSTATE: 42601"
-            );
-        }
-        let text = |name: &str, default: &str| get(name).unwrap_or_else(|| default.to_string());
-        let trim = |name: &str| Ok::<_, DataFusionError>((flag(name, false)?, flag(name, true)?));
+        let text = |name: &str, default: &str| options.text(name, default);
+        let trim = |name: &str| {
+            Ok::<_, DataFusionError>((options.flag(name, false)?, options.flag(name, true)?))
+        };
         Ok(Self {
             dialect: Dialect {
                 separator,
                 quote: character("quote", '"')?,
                 escape: character("escape", '\\')?,
-                comment: match get("comment") {
+                comment: match options.get("comment") {
                     Some(_) => Some(character("comment", '\0')?),
                     None => None,
                 },
-                quote_all: flag("quoteAll", false)?,
-                escape_quotes: flag("escapeQuotes", true)?,
+                quote_all: options.flag("quoteAll", false)?,
+                escape_quotes: options.flag("escapeQuotes", true)?,
                 trim_start: trim("ignoreLeadingWhiteSpace")?,
                 trim_end: trim("ignoreTrailingWhiteSpace")?,
-                null_value: get("nullValue"),
+                null_value: options.get("nullValue"),
                 empty_value: (text("emptyValue", ""), text("emptyValue", "\"\"")),
             },
-            date_format: get("dateFormat"),
-            timestamp_format: get("timestampFormat"),
-            timestamp_ntz_format: get("timestampNTZFormat"),
-            time_zone: get("timeZone"),
+            formats: TimeFormats::new(options)?,
             nan: text("nanValue", "NaN"),
             positive_infinity: text("positiveInf", "Inf"),
             negative_infinity: text("negativeInf", "-Inf"),
-            fail_fast: mode == "FAILFAST",
-            corrupt_record: text("columnNameOfCorruptRecord", "_corrupt_record"),
-            prefer_date: flag("preferDate", true)?,
+            fail_fast: options.fail_fast("from_csv")?,
+            corrupt_record: options.corrupt_record(),
+            prefer_date: options.flag("preferDate", true)?,
         })
-    }
-
-    /// The options in the last argument of a call with at least one row.
-    fn of(call: &Call) -> Result<Self> {
-        let list = call.args[call.args.len() - 1].as_list::<i32>().value(0);
-        let list = list.as_string::<i32>();
-        let texts: Vec<String> = list.iter().flatten().map(str::to_string).collect();
-        let pairs: Vec<(String, String)> = texts
-            .as_chunks()
-            .0
-            .iter()
-            .map(|[name, value]| (name.clone(), value.clone()))
-            .collect();
-        Self::parse(&pairs)
-    }
-
-    fn zone<'a>(&'a self, session: Option<&'a str>) -> Option<&'a str> {
-        self.time_zone.as_deref().or(session)
     }
 }
 
@@ -477,10 +366,10 @@ fn write(call: &Call) -> Result<ArrayRef> {
     if call.rows == 0 {
         return Ok(Arc::new(StringArray::new_null(0)));
     }
-    let options = Options::of(call)?;
-    let zone = Zone::parse(options.zone(call.zone))?;
+    let settings = Settings::new(&Options::of(call))?;
+    let zone = settings.formats.zone(call.zone)?;
     let writer = Writer {
-        options: &options,
+        settings: &settings,
         caster: Caster {
             // For decimals as Java's `BigDecimal` writes them.
             ansi: false,
@@ -500,7 +389,7 @@ fn write(call: &Call) -> Result<ArrayRef> {
             .map(|c| (!c.is_null(row)).then(|| c.value(row)));
         let written = match rows.is_null(row) {
             true => None,
-            false => options.dialect.write(fields, &mut line),
+            false => settings.dialect.write(fields, &mut line),
         };
         out.append_option(written.map(|()| line.as_str()));
     }
@@ -508,7 +397,7 @@ fn write(call: &Call) -> Result<ArrayRef> {
 }
 
 struct Writer<'a> {
-    options: &'a Options,
+    settings: &'a Settings,
     caster: Caster<'a>,
 }
 
@@ -530,38 +419,10 @@ impl Writer<'_> {
             }
             Ok(out.finish())
         };
+        if let Some(texts) = self.settings.formats.texts(values, self.caster.zone)? {
+            return Ok(texts);
+        }
         match values.data_type() {
-            Date32 if self.options.date_format.is_some() => {
-                let pattern = self.options.date_format.as_deref().unwrap_or_default();
-                let pattern = Pattern::parse(pattern)?;
-                let days = values.as_primitive::<Date32Type>();
-                let zone = Zone::parse(None)?;
-                write(&|row, out| {
-                    let micros = i64::from(days.value(row)) * 86_400_000_000;
-                    pattern.format(&zone.at(utc(micros)?), out)
-                })
-            }
-            Timestamp(TimeUnit::Microsecond, tz) => {
-                let (pattern, default) = match tz {
-                    Some(_) => (
-                        &self.options.timestamp_format,
-                        "yyyy-MM-dd'T'HH:mm:ss[.SSS][XXX]",
-                    ),
-                    None => (
-                        &self.options.timestamp_ntz_format,
-                        "yyyy-MM-dd'T'HH:mm:ss[.SSS]",
-                    ),
-                };
-                let pattern = Pattern::parse(pattern.as_deref().unwrap_or(default))?;
-                let times = values.as_primitive::<TimestampMicrosecondType>();
-                let local = Zone::parse(None)?;
-                let zone = if tz.is_some() {
-                    self.caster.zone
-                } else {
-                    &local
-                };
-                write(&|row, out| pattern.format(&zone.at(utc(times.value(row))?), out))
-            }
             Binary => {
                 let values = values.as_binary::<i32>();
                 write(&|row, out| {
@@ -644,7 +505,7 @@ impl Writer<'_> {
     /// Writes nothing for a NULL, not even the space, unless the options say what to write.
     fn write_after_space(&self, texts: &StringArray, row: usize, out: &mut String) {
         let text = match texts.is_null(row) {
-            true => self.options.dialect.null_value.as_deref(),
+            true => self.settings.dialect.null_value.as_deref(),
             false => Some(texts.value(row)),
         };
         if let Some(text) = text {
@@ -662,10 +523,9 @@ fn read(call: &Call) -> Result<ArrayRef> {
     if call.rows == 0 {
         return Ok(new_null_array(call.return_type, 0));
     }
-    let options = Options::of(call)?;
-    let zone = options.zone(call.zone);
+    let settings = Settings::new(&Options::of(call))?;
     let lines = call.args[0].as_string::<i32>();
-    let is_corrupt = |name: &String| *name == options.corrupt_record;
+    let is_corrupt = |name: &String| *name == settings.corrupt_record;
     let width = fields.iter().filter(|f| !is_corrupt(f.name())).count();
 
     let mut columns: Vec<StringBuilder> = (0..width).map(|_| StringBuilder::new()).collect();
@@ -676,18 +536,18 @@ fn read(call: &Call) -> Result<ArrayRef> {
         } else {
             lines.value(row)
         };
-        let is_comment = options
+        let is_comment = settings
             .dialect
             .comment
             .is_some_and(|c| line.starts_with(c) && c != '\0');
         let mut tokens = vec![];
         if line.is_empty() || is_comment {
             // These have no fields, but Spark has no corrupt record for them either.
-            if options.fail_fast && !lines.is_null(row) {
+            if settings.fail_fast && !lines.is_null(row) {
                 return malformed_record(line);
             }
         } else {
-            tokens = options.dialect.read(line);
+            tokens = settings.dialect.read(line);
             *malformed = tokens.len() != width;
         }
         for (i, column) in columns.iter_mut().enumerate() {
@@ -703,13 +563,13 @@ fn read(call: &Call) -> Result<ArrayRef> {
             continue;
         }
         let texts = texts.next().expect("there is one for each field").finish();
-        let values = options.convert(&texts, field.data_type(), zone)?;
+        let values = settings.convert(&texts, field.data_type(), call.zone)?;
         for (row, malformed) in malformed.iter_mut().enumerate() {
             *malformed |= values.is_null(row) && !texts.is_null(row);
         }
         read.push(Some(values));
     }
-    if options.fail_fast {
+    if settings.fail_fast {
         if let Some(row) = malformed.iter().position(|m| *m) {
             return malformed_record(lines.value(row));
         }
@@ -732,7 +592,7 @@ fn malformed_record<T>(line: &str) -> Result<T> {
     )
 }
 
-impl Options {
+impl Settings {
     /// The values that the texts have as `to`, and NULL for those that are not of that type.
     fn convert(&self, texts: &StringArray, to: &DataType, zone: Option<&str>) -> Result<ArrayRef> {
         use DataType::*;
@@ -756,40 +616,22 @@ impl Options {
             _ => None,
         };
         let texts = edited.as_ref().unwrap_or(texts);
-        let pattern = match to {
-            Date32 => &self.date_format,
-            Timestamp(_, Some(_)) => &self.timestamp_format,
-            Timestamp(_, None) => &self.timestamp_ntz_format,
-            _ => &None,
-        };
-        let strings: ArrayRef = Arc::new(texts.clone());
-        if let Some(pattern) = pattern {
-            let patterns = StringArray::from(vec![pattern.as_str(); texts.len()]);
-            let call = Call {
-                args: vec![strings, Arc::new(patterns)],
-                rows: texts.len(),
-                return_type: to,
-                ansi: true,
-                zone,
-            };
+        if let Date32 | Timestamp(..) = to {
+            let mut reader = TimeReader::try_new(&self.formats, zone)?;
+            let read = |t: Option<&str>| t.map_or(Ok(None), |t| reader.read(t, to));
+            let values = texts.iter().map(read).collect::<Result<Int64Array>>()?;
             return Ok(match to {
-                Date32 => parse_dates(&call, true)?,
-                Timestamp(_, Some(tz)) => {
-                    Arc::new(parse_times(&call, true)?.with_timezone(Arc::clone(tz)))
-                }
-                _ => parse_local_times(&call, true)?,
+                Date32 => arrow_cast(&arrow_cast(&values, &Int32)?, to)?,
+                _ => arrow_cast(&values, to)?,
             });
         }
-        let strings = match to {
-            Timestamp(_, None) => Arc::new(keep(texts, |t| !has_time_zone(t))),
-            _ => strings,
-        };
+        let texts: ArrayRef = Arc::new(texts.clone());
         let caster = Caster {
             ansi: true,
             tolerant: true,
             zone: &Zone::parse(zone)?,
         };
-        caster.cast(&strings, to)
+        caster.cast(&texts, to)
     }
 
     /// `text` as a cast to a floating point type takes it.
@@ -814,22 +656,16 @@ fn keep(texts: &StringArray, valid: impl Fn(&str) -> bool) -> StringArray {
     texts.iter().map(|t| t.filter(|t| valid(t))).collect()
 }
 
-/// Whether there is an offset or the name of a time zone after the time.
-fn has_time_zone(text: &str) -> bool {
-    let time = text.trim().split_once(['T', ' ']);
-    time.is_some_and(|(_, time)| time.contains(|c: char| c.is_alphabetic() || "+-".contains(c)))
-}
-
 /// The type of a struct for `line`, in DDL.
-fn infer_schema(line: &str, options: &Options, zone: Option<&str>) -> Result<String> {
+fn infer_schema(line: &str, settings: &Settings, zone: Option<&str>) -> Result<String> {
     if line.is_empty() {
         return exec_err!("schema_of_csv cannot infer the schema of an empty string");
     }
-    let fields = options.dialect.read(line);
+    let fields = settings.dialect.read(line);
     let mut types = vec![];
     for (i, field) in fields.iter().enumerate() {
         let t = match field {
-            Some(text) => infer(text, options, zone)?,
+            Some(text) => infer(text, settings, zone)?,
             None => DataType::Utf8,
         };
         types.push(format!("_c{i}: {}", catalog_string(&t).to_uppercase()));
@@ -838,10 +674,11 @@ fn infer_schema(line: &str, options: &Options, zone: Option<&str>) -> Result<Str
 }
 
 /// The first type, in the order of Spark, that `text` is a value of.
-fn infer(text: &str, options: &Options, zone: Option<&str>) -> Result<DataType> {
+fn infer(text: &str, settings: &Settings, zone: Option<&str>) -> Result<DataType> {
     use DataType::*;
     let texts = StringArray::from(vec![text]);
-    let is = |t: &DataType| Ok::<_, DataFusionError>(options.convert(&texts, t, zone)?.is_valid(0));
+    let is =
+        |t: &DataType| Ok::<_, DataFusionError>(settings.convert(&texts, t, zone)?.is_valid(0));
     for t in [Int32, Int64] {
         if is(&t)? {
             return Ok(t);
@@ -856,8 +693,8 @@ fn infer(text: &str, options: &Options, zone: Option<&str>) -> Result<DataType> 
         return Ok(Float64);
     }
     // Without a pattern, a date has all of its digits here.
-    let is_date = options.date_format.is_some() || text.len() == 10 && text.as_bytes()[4] == b'-';
-    if options.prefer_date && is_date && is(&Date32)? {
+    let is_date = settings.formats.date.is_some() || text.len() == 10 && text.as_bytes()[4] == b'-';
+    if settings.prefer_date && is_date && is(&Date32)? {
         return Ok(Date32);
     }
     let timestamp = Timestamp(TimeUnit::Microsecond, Some("UTC".into()));

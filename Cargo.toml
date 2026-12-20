@@ -21,6 +21,7 @@ edition = "2021"
 publish = false
 
 [dependencies]
+base64 = "0.22"
 ballista = "56.0.0"
 # `build-binary` compiles ballista_core::object_store, which Ballista's own binaries use for S3
 ballista-core = { version = "56.0.0", features = ["build-binary"] }

@@ -916,6 +916,7 @@ dependencies = [
  "ballista-core",
  "ballista-executor",
  "ballista-scheduler",
+ "base64 0.22.1",
  "chrono",
  "chrono-tz",
  "clap",

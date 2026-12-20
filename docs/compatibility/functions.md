@@ -38,8 +38,11 @@ is ignored: parsing is always that of `CORRECTED`.
 `approx_count_distinct` ignores its second argument, and its estimates are not Spark's. Of values that are as
 common, `mode` returns the least, where Spark returns any of them.
 
-`from_csv` and `to_csv` take Spark's options, except for a `locale` other than English, which is an error. `from_csv`
-does not read intervals, and gives `NULL` for a hexadecimal number such as `0x1p3`.
+The functions of CSV and JSON take Spark's options, except for a `locale` other than English. That is an error in
+those that read, and with the pattern of a date or time in those that write. `from_csv` and `from_json` do not
+read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`.
+
+`to_json` does not write maps that have arrays, structs or binary values as keys.
 
 [fancy-regex]: https://docs.rs/fancy-regex
 
@@ -54,10 +57,10 @@ does not read intervals, and gives `NULL` for a hexadecimal number such as `0x1p
 | [Collection](#collection) | 4 | 1 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
-| [Date and time](#date-and-time) | 48 | 14 | 3 |  | 7 | 3 | 75 |
+| [Date and time](#date-and-time) | 49 | 13 | 3 |  | 7 | 3 | 75 |
 | [Generator](#generator) | 7 |  |  |  |  | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
-| [JSON](#json) | 2 | 1 |  | 1 |  | 3 | 7 |
+| [JSON](#json) | 6 | 1 |  |  |  |  | 7 |
 | [Lambda](#lambda) | 11 | 1 |  |  |  |  | 12 |
 | [Map](#map) | 9 |  |  |  |  |  | 9 |
 | [Math](#math) | 56 | 10 | 1 |  |  | 1 | 68 |
@@ -70,7 +73,7 @@ does not read intervals, and gives `NULL` for a hexadecimal number such as `0x1p
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 358 | 54 | 6 | 1 | 33 | 63 | 515 |
+| **All** | 363 | 53 | 6 |  | 33 | 60 | 515 |
 
 ## Aggregate
 
@@ -145,7 +148,7 @@ Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double
 
 ## Date and time
 
-Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
+Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
 
 Missing: `time_diff`, `try_make_interval`, `try_to_time`
 
@@ -159,7 +162,6 @@ Missing: `time_diff`, `try_make_interval`, `try_to_time`
 | `extract` | Partly | 4 of 11 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functi... |
 | `from_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `hour` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'hour' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
-| `make_interval` | Partly | 1 of 3 examples. Different result: '1211 mons 8 days 12 hours 30 mins 1.001001000 secs', Spark gives '100 years 11 months 8 days 12 hours... |
 | `make_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `make_timestamp` | Partly | 2 of 5 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
 | `make_timestamp_ltz` | Partly | 4 of 6 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
@@ -190,14 +192,11 @@ Same as Spark: `crc32`, `hash`, `md5`, `sha`, `sha1`, `sha2`, `xxhash64`
 
 ## JSON
 
-Same as Spark: `get_json_object`, `json_array_length`
-
-Missing: `from_json`, `json_object_keys`, `schema_of_json`
+Same as Spark: `from_json`, `get_json_object`, `json_array_length`, `json_object_keys`, `json_tuple`, `schema_of_json`
 
 | Function | Status | Details |
 |---|---|---|
-| `json_tuple` | Different result | 1 columns, Spark gives 2 |
-| `to_json` | Partly | 1 of 7 examples. Fails: Error during planning: The function 'to\_json' expected 1 arguments but received 2. |
+| `to_json` | Partly | 6 of 7 examples. Fails: Error during planning: to\_json does not support maps with keys of the type struct&lt;a:int> |
 
 ## Lambda
 

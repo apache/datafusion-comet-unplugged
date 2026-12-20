@@ -25,9 +25,12 @@ pub mod expand;
 pub mod functions;
 pub mod generate;
 pub mod interval;
+mod jackson;
+pub mod json;
 pub mod lambda;
 pub mod logging;
 pub mod optimizer;
+mod options;
 pub mod pivot;
 pub mod planner;
 pub mod regex;
@@ -55,8 +58,9 @@ use datafusion_spark::{SessionStateBuilderSpark, SparkOptions};
 /// and database names (`spark_catalog` and `default`), the `spark.*` options of datafusion-spark,
 /// and Spark 4's defaults for null ordering and ANSI mode.
 pub fn spark_session_config() -> SessionConfig {
-    let mut config =
-        session_config_with_s3_support().with_option_extension(SparkOptions::default());
+    let mut config = session_config_with_s3_support()
+        .with_option_extension(SparkOptions::default())
+        .with_option_extension(json::JsonOptions::default());
     let options = config.options_mut();
     options.sql_parser.dialect = Dialect::Spark;
     options.catalog.default_catalog = "spark_catalog".to_string();
@@ -104,6 +108,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(cast::cast_functions())
         .chain(interval::interval_functions())
         .chain(csv::csv_functions())
+        .chain(json::json_functions())
     {
         state.register_udf(f)?;
     }

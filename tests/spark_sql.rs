@@ -728,3 +728,27 @@ async fn a_struct_expands_to_its_fields() {
         assert!(error.contains("Cannot expand"), "{error}");
     }
 }
+
+#[tokio::test]
+async fn to_json_follows_the_setting_for_null_fields() {
+    let mut config = spark_session_config();
+    let options = config.options_mut();
+    options
+        .set("comet_json.ignore_null_fields", "false")
+        .unwrap();
+    let ctx = SessionContext::new_with_state(spark_session_state(config).unwrap());
+    let value = "named_struct('a', CAST(NULL AS INT))";
+    let sql = format!(
+        "SELECT to_json({value}) AS a, to_json({value}, map('ignoreNullFields', 'true')) AS b"
+    );
+    assert_eq!(
+        spark_query(&ctx, sql).await.unwrap(),
+        table(&[
+            "+------------+----+",
+            "| a          | b  |",
+            "+------------+----+",
+            "| {\"a\":null} | {} |",
+            "+------------+----+",
+        ])
+    );
+}

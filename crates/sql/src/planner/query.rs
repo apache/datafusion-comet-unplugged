@@ -1235,7 +1235,8 @@ pub(crate) fn column_name(expr: &ast::Expr) -> String {
                 .collect();
             // The schema and the options are not in the name.
             let args = match name.as_str() {
-                "from_csv" | "to_csv" | "schema_of_csv" => &args[..args.len().min(1)],
+                "from_csv" | "to_csv" | "schema_of_csv" | "from_json" | "to_json"
+                | "schema_of_json" => &args[..args.len().min(1)],
                 _ => args.as_slice(),
             };
             let distinct = if f.distinct { "DISTINCT " } else { "" };

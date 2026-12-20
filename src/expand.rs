@@ -21,7 +21,7 @@ use datafusion_spark_sql::planner::{Generated, PivotClause, PlannerExtension, Un
 
 use crate::connect::catalog_string;
 use crate::generate::{Generator, GENERATORS};
-use crate::{collections, csv, interval, pivot, strings, time, try_arithmetic};
+use crate::{collections, csv, interval, json, pivot, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
 /// for those in [`ARGUMENTS`].
@@ -49,8 +49,11 @@ const FUNCTIONS: &[&str] = &[
     "datediff",
     "e",
     "from_csv",
+    "from_json",
     "isnotnull",
     "isnull",
+    "json_array_length",
+    "json_object_keys",
     "localtimestamp",
     "make_timestamp",
     "make_timestamp_ltz",
@@ -60,12 +63,14 @@ const FUNCTIONS: &[&str] = &[
     "nullifzero",
     "quarter",
     "schema_of_csv",
+    "schema_of_json",
     "timestamp_micros",
     "timestamp_millis",
     "timestamp_seconds",
     "timestampadd",
     "timestampdiff",
     "to_csv",
+    "to_json",
     "to_timestamp",
     "to_timestamp_ltz",
     "to_unix_timestamp",
@@ -398,6 +403,8 @@ impl Call<'_> {
             "to_csv" | "from_csv" | "schema_of_csv" => {
                 csv::plan(self.name, args, self.schema, self.options)?
             }
+            "to_json" | "from_json" | "schema_of_json" | "json_array_length"
+            | "json_object_keys" => json::plan(self.name, args, self.schema, self.options)?,
             "array_prepend" => return self.array_prepend(args),
             "abs" | "sign" | "signum" => {
                 let [arg] = self.take(args)?;
