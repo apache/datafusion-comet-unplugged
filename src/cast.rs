@@ -51,14 +51,20 @@ fn spark_cast(name: &'static str) -> Arc<ScalarUDF> {
     }))
 }
 
-/// A constant as the string that Spark makes of it. `None` if it is NULL.
-pub fn text_of(constant: Expr, options: &ConfigOptions) -> Result<Option<String>> {
+/// The value of an expression that has no columns.
+pub fn constant(e: Expr, options: &ConfigOptions) -> Result<ScalarValue> {
     let context = SimplifyContext::builder()
         .with_config_options(Arc::new(options.clone()))
         .build();
-    let Expr::Literal(value, _) = ExprSimplifier::new(context).simplify(constant.clone())? else {
-        return plan_err!("{constant} is not a constant");
-    };
+    match ExprSimplifier::new(context).simplify(e.clone())? {
+        Expr::Literal(value, _) => Ok(value),
+        _ => plan_err!("{e} is not a constant"),
+    }
+}
+
+/// A constant as the string that Spark makes of it. `None` if it is NULL.
+pub fn text_of(e: Expr, options: &ConfigOptions) -> Result<Option<String>> {
+    let value = constant(e, options)?;
     let zone = options.execution.time_zone.as_ref().map(|z| z.as_str());
     let caster = Caster {
         ansi: options.execution.enable_ansi_mode,

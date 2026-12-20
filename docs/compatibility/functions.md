@@ -38,6 +38,9 @@ is ignored: parsing is always that of `CORRECTED`.
 `approx_count_distinct` ignores its second argument, and its estimates are not Spark's. Of values that are as
 common, `mode` returns the least, where Spark returns any of them.
 
+`from_csv` and `to_csv` take Spark's options, except for a `locale` other than English, which is an error. `from_csv`
+does not read intervals, and gives `NULL` for a hexadecimal number such as `0x1p3`.
+
 [fancy-regex]: https://docs.rs/fancy-regex
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
@@ -47,7 +50,7 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Aggregate](#aggregate) | 53 | 11 |  |  | 10 | 2 | 76 |
 | [Array](#array) | 23 | 1 | 1 |  |  |  | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
-| [CSV](#csv) |  |  |  |  |  | 3 | 3 |
+| [CSV](#csv) | 3 |  |  |  |  |  | 3 |
 | [Collection](#collection) | 4 | 1 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
@@ -67,7 +70,7 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 355 | 54 | 6 | 1 | 33 | 66 | 515 |
+| **All** | 358 | 54 | 6 | 1 | 33 | 63 | 515 |
 
 ## Aggregate
 
@@ -115,7 +118,7 @@ Same as Spark: `&`, `<<`, `>>`, `>>>`, `^`, `bit_count`, `bit_get`, `getbit`, `s
 
 ## CSV
 
-Missing: `from_csv`, `schema_of_csv`, `to_csv`
+Same as Spark: `from_csv`, `schema_of_csv`, `to_csv`
 
 
 ## Collection

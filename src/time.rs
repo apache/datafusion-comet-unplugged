@@ -163,7 +163,7 @@ fn named_functions() -> Vec<Arc<ScalarUDF>> {
     let parts = &PARTS[..6];
     vec![
         function("to_timestamp_ntz", &[Time, Text], 1, local, |call| {
-            to_local(call, !call.ansi)
+            parse_local_times(call, !call.ansi)
         }),
         function("make_timestamp_ntz", parts, 0, local, |call| {
             from_parts(call, !call.ansi, false)
@@ -172,10 +172,10 @@ fn named_functions() -> Vec<Arc<ScalarUDF>> {
             from_parts(call, true, false)
         }),
         function("to_date", &[Time, Text], 1, date, |call| {
-            to_date(call, !call.ansi)
+            parse_dates(call, !call.ansi)
         }),
         function("try_to_date", &[Time, Text], 1, date, |call| {
-            to_date(call, true)
+            parse_dates(call, true)
         }),
         function(
             "months_between",
@@ -667,7 +667,7 @@ fn in_zone((local, own): Parsed, zone: &Zone) -> Result<i64> {
 }
 
 /// The instants of the first argument, which the second, if there is one, has the patterns of.
-fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicrosecondArray> {
+pub(crate) fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicrosecondArray> {
     let zone = Zone::parse(call.zone)?;
     let times = &call.args[0];
     let mut parser = Parser::default();
@@ -689,7 +689,7 @@ fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicrosecondArray>
 }
 
 /// `to_timestamp_ntz`, which ignores the time zone of a text.
-fn to_local(call: &Call, tolerant: bool) -> Result<ArrayRef> {
+pub(crate) fn parse_local_times(call: &Call, tolerant: bool) -> Result<ArrayRef> {
     let times = &call.args[0];
     if times.data_type() != &DataType::Utf8 {
         return Ok(cast(times, call.return_type)?);
@@ -716,7 +716,7 @@ fn to_local(call: &Call, tolerant: bool) -> Result<ArrayRef> {
     ))
 }
 
-fn to_date(call: &Call, tolerant: bool) -> Result<ArrayRef> {
+pub(crate) fn parse_dates(call: &Call, tolerant: bool) -> Result<ArrayRef> {
     let times = &call.args[0];
     let zone = Zone::parse(call.zone)?;
     let mut parser = Parser::default();

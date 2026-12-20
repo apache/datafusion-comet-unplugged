@@ -24,5 +24,6 @@ pub mod proto {
     tonic::include_proto!("spark.connect");
 }
 
+pub(crate) use ddl::parse_schema;
 pub use service::{Backend, SparkConnectServer};
-pub(crate) use types::catalog_string;
+pub(crate) use types::{arrow_type, catalog_string};

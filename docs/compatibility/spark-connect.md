@@ -28,6 +28,7 @@ what the statuses mean.
 | Feature | Status | Details |
 |---|---|---|
 | `select`, `filter`, `withColumn` | Same as Spark |  |
+| `select` with `from_csv` and `struct.*` | Same as Spark |  |
 | `groupBy`, `agg` | Same as Spark |  |
 | `rollup`, `cube` | Same as Spark |  |
 | `groupBy().pivot` | Same as Spark |  |

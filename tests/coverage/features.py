@@ -144,6 +144,7 @@ FEATURES = {
             "Aggregate `FILTER (WHERE ...)`": ["SELECT count(*) FILTER (WHERE id > 2) FROM emp"],
             "`SELECT DISTINCT`": ["SELECT DISTINCT dept FROM emp"],
             "`SELECT * EXCEPT`": ["SELECT * EXCEPT (salary) FROM emp"],
+            "`SELECT struct.*`": ["SELECT s.*, id FROM (SELECT id, named_struct('n', name, 'd', dept) AS s FROM emp)"],
             "Alias used later in the same `SELECT`": ["SELECT id + 1 AS a, a + 1 AS b FROM emp"],
             "Common table expressions": ["WITH a AS (SELECT id FROM emp) SELECT * FROM a"],
             "Recursive common table expressions": ["WITH RECURSIVE r(n) AS (SELECT 1 UNION ALL SELECT n + 1 FROM r WHERE n < 3) SELECT * FROM r"],
@@ -281,6 +282,7 @@ FEATURES = {
     "spark-connect": {
         "DataFrame": {
             "`select`, `filter`, `withColumn`": lambda s, d: emp(s).filter("id > 1").withColumn("x", F.col("id") * 2).select("x"),
+            "`select` with `from_csv` and `struct.*`": lambda s, d: emp(s).select(F.from_csv(F.to_csv(F.struct("id", "name")), "i INT, n STRING").alias("r")).select("r.*"),
             "`groupBy`, `agg`": lambda s, d: emp(s).groupBy("dept").agg(F.sum("salary"), F.count("*")),
             "`rollup`, `cube`": lambda s, d: emp(s).where("id < 4").cube("dept").count(),
             "`groupBy().pivot`": lambda s, d: emp(s).groupBy("id").pivot("dept", ["eng", "ops"]).sum("salary"),

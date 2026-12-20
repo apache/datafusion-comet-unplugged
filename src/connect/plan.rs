@@ -737,7 +737,12 @@ impl Planner {
         }
     }
 
-    fn attribute(&self, name: &str, plan_id: Option<i64>, schema: &DFSchema) -> Result<Expr> {
+    pub(super) fn attribute(
+        &self,
+        name: &str,
+        plan_id: Option<i64>,
+        schema: &DFSchema,
+    ) -> Result<Expr> {
         let parts = parse_identifier(name);
         if let Some(c) = plan_id
             .and_then(|id| self.plans.get(&id))
@@ -1504,6 +1509,8 @@ fn function_name(name: &str, args: &[Expression], distinct: bool) -> String {
         ("isnotnull", [x]) => format!("({x} IS NOT NULL)"),
         ("in", [x, rest @ ..]) => format!("({x} IN ({}))", rest.join(", ")),
         ("count", [x]) if x == "*" => "count(1)".into(),
+        // The schema and the options are not in the name.
+        ("from_csv" | "to_csv" | "schema_of_csv", [x, ..]) => format!("{lower}({x})"),
         ("when", _) => {
             let mut s = String::from("CASE");
             for pair in a.chunks(2) {

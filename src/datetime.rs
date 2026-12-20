@@ -138,7 +138,7 @@ impl Pattern {
         Ok(Self { items, has_era })
     }
 
-    fn format(&self, time: &LocalTime, out: &mut String) -> Result<()> {
+    pub fn format(&self, time: &LocalTime, out: &mut String) -> Result<()> {
         for item in &self.items {
             match item {
                 Item::Literal(text) => out.push_str(text),

@@ -706,3 +706,25 @@ async fn dates_and_times_are_formatted_in_the_session_time_zone() {
     )
     .await;
 }
+
+#[tokio::test]
+async fn a_struct_expands_to_its_fields() {
+    let ctx = context();
+    let sql = "SELECT r.*, t.r.b AS again FROM \
+               (SELECT from_csv('1,x', 'a INT, b STRING') AS r, 2 AS n) t";
+    assert_eq!(
+        spark_query(&ctx, sql).await.unwrap(),
+        table(&[
+            "+---+---+-------+",
+            "| a | b | again |",
+            "+---+---+-------+",
+            "| 1 | x | x     |",
+            "+---+---+-------+",
+        ])
+    );
+    for wrong in ["n.*", "nope.*"] {
+        let sql = format!("SELECT {wrong} FROM (SELECT 2 AS n) t");
+        let error = spark_query(&ctx, &sql).await.unwrap_err().to_string();
+        assert!(error.contains("Cannot expand"), "{error}");
+    }
+}

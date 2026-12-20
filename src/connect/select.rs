@@ -7,9 +7,10 @@
 
 use std::sync::Arc;
 
-use datafusion::arrow::datatypes::DataType;
+use datafusion::arrow::datatypes::{DataType, FieldRef};
 use datafusion::common::{Column, DFSchema, ScalarValue};
 use datafusion::error::{DataFusionError, Result};
+use datafusion::functions::core::expr_fn::get_field;
 use datafusion::logical_expr::expr::{
     WindowFunction, WindowFunctionDefinition, WindowFunctionParams,
 };
@@ -130,7 +131,11 @@ impl Planner {
             let qualifier = match star.unparsed_target.as_deref() {
                 None => None,
                 Some(target) => {
-                    Some(self.qualifier(target.strip_suffix(".*").unwrap_or(target), schema)?)
+                    let name = target.strip_suffix(".*").unwrap_or(target);
+                    match self.qualifier(name, schema) {
+                        Ok(qualifier) => Some(qualifier),
+                        Err(e) => return self.fields_of(name, schema)?.ok_or(e),
+                    }
                 }
             };
             return Ok(schema
@@ -143,6 +148,21 @@ impl Planner {
             return Ok(vec![Item::Generator(g)]);
         }
         Ok(vec![Item::Expr(self.named_expr(e, schema)?)])
+    }
+
+    /// The fields of the struct column `name`, for `name.*`.
+    fn fields_of(&self, name: &str, schema: &DFSchema) -> Result<Option<Vec<Item>>> {
+        let Ok(value) = self.attribute(name, None, schema) else {
+            return Ok(None);
+        };
+        let DataType::Struct(fields) = value.get_type(schema)? else {
+            return Ok(None);
+        };
+        let field = |f: &FieldRef| {
+            let field = get_field(value.clone(), f.name().as_str());
+            Item::Expr(field.alias(f.name()))
+        };
+        Ok(Some(fields.iter().map(field).collect()))
     }
 
     /// Projects `items` from `input`: a generator first unnests its rows, then window functions
