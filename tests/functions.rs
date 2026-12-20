@@ -10,8 +10,9 @@ use comet_unplugged::sql::plan_sql;
 use comet_unplugged::{spark_session_config, spark_session_state, standalone};
 use datafusion::arrow::array::Array;
 use datafusion::arrow::util::display::array_value_to_string;
+use datafusion::dataframe::DataFrameWriteOptions;
 use datafusion::error::Result;
-use datafusion::prelude::SessionContext;
+use datafusion::prelude::{ParquetReadOptions, SessionContext};
 
 /// The value of `expression`, or `ERROR`.
 async fn evaluate(ctx: &SessionContext, expression: &str) -> String {
@@ -68,6 +69,8 @@ async fn executors_run_functions() {
         ("round(skewness(a * a), 3)", "0.295"),
         ("last(a, true) - first(a)", "2"),
         ("sum(a)", "6"),
+        ("max(CAST(concat(a, '.5') AS DECIMAL(3, 1)))", "3.5"),
+        ("max(CAST(array(a * 1.5D) AS STRING))", "[4.5]"),
         ("sum(a + 9223372036854775803)", "ERROR"),
         (
             "max(make_timestamp(1970 + a, 1, 1, 0, 0, 0))",
@@ -128,4 +131,66 @@ async fn sums_wrap_without_ansi_mode() {
         let sql = format!("{sum} {values}");
         assert_eq!(evaluate(&ctx, &sql).await, "-9223372036854775808", "{sum}");
     }
+}
+
+/// Without ANSI mode, a cast that is not valid gives NULL or wraps.
+#[tokio::test]
+async fn casts_without_ansi_mode() {
+    let mut config = spark_session_config();
+    config.options_mut().execution.enable_ansi_mode = false;
+    let ctx = SessionContext::new_with_state(spark_session_state(config).unwrap());
+    for (expression, answer) in [
+        ("CAST('a' AS INT)", "NULL"),
+        ("CAST('1.5' AS INT)", "1"),
+        ("CAST(300 AS TINYINT)", "44"),
+        ("CAST(1e10D AS INT)", "2147483647"),
+        ("CAST(1e10D AS SMALLINT)", "-1"),
+        ("CAST(1234.5 AS DECIMAL(5, 2))", "NULL"),
+        (
+            "CAST(CAST(0.0000001 AS DECIMAL(10, 8)) AS STRING)",
+            "1.0E-7",
+        ),
+        ("CAST(DATE'2024-01-02' AS INT)", "NULL"),
+        ("CAST(1 AS BINARY)", "00000001"),
+        ("CAST(array('1', 'x') AS ARRAY<INT>)", "[1, ]"),
+    ] {
+        assert_eq!(evaluate(&ctx, expression).await, answer, "{expression}");
+    }
+}
+
+/// The optimizer must not take the casts of one value to two types of timestamp for the same.
+#[tokio::test]
+async fn casts_to_both_types_of_timestamp() {
+    let mut config = spark_session_config();
+    let options = config.options_mut();
+    options
+        .set("datafusion.execution.time_zone", "Asia/Tokyo")
+        .unwrap();
+    let ctx = SessionContext::new_with_state(spark_session_state(config).unwrap());
+    let expression = "concat(CAST(s AS TIMESTAMP), ' ', CAST(s AS TIMESTAMP_NTZ)) \
+                      FROM VALUES ('2024-01-02 03:04:05Z') t(s)";
+    let answer = "2024-01-02 12:04:05 2024-01-02 03:04:05";
+    assert_eq!(evaluate(&ctx, expression).await, answer);
+}
+
+/// `explain` analyzes a plan that has been optimized, with filters in its scans.
+#[tokio::test]
+async fn casts_in_plans_that_were_optimized() {
+    let ctx = SessionContext::new_with_state(spark_session_state(spark_session_config()).unwrap());
+    let dir = std::env::temp_dir().join(format!("comet-casts-{}", std::process::id()));
+    let path = dir.to_str().unwrap();
+    let source = ctx.sql("SELECT 5 AS n").await.unwrap();
+    let options = DataFrameWriteOptions::new();
+    source.write_parquet(path, options, None).await.unwrap();
+    ctx.register_parquet("t", path, ParquetReadOptions::default())
+        .await
+        .unwrap();
+    let plan = plan_sql(
+        &ctx.state(),
+        "SELECT n FROM t WHERE CAST(n AS STRING) = '5'",
+    );
+    let plan = ctx.state().optimize(&plan.await.unwrap()).unwrap();
+    let again = ctx.state().optimize(&plan);
+    std::fs::remove_dir_all(&dir).unwrap();
+    assert!(format!("{}", again.unwrap().display_indent()).contains("spark_cast"));
 }

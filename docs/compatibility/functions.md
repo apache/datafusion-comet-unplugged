@@ -282,10 +282,10 @@ Missing: `collation`, `randstr`, `sentences`, `to_number`, `try_to_number`
 | `left` | Partly | 1 of 2 examples. Different result: `Spa`, Spark gives `537061` |
 | `levenshtein` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'levenshtein' expects 2 arguments but received 3. |
 | `locate` | Partly | 1 of 3 examples. Missing: no function `locate` |
-| `lpad` | Partly | 3 of 5 examples. Fails: Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Binary to Utf8View caused ... |
+| `lpad` | Partly | 3 of 5 examples. Different result: `202020EFBFBDEFBFBD`, Spark gives `000000AABB` |
 | `overlay` | Partly | 4 of 8 examples. Different result: `Spark_SQL`, Spark gives `537061726b5f53514c` |
 | `position` | Partly | 1 of 3 examples. Different result: `0`, Spark gives `4` |
-| `rpad` | Partly | 3 of 5 examples. Fails: Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Binary to Utf8View caused ... |
+| `rpad` | Partly | 3 of 5 examples. Different result: `EFBFBDEFBFBD202020`, Spark gives `AABB000000` |
 | `startswith` | Partly | 3 of 5 examples. Fails: Error during planning: Function 'starts\_with' requires String, but received Binary (DataType: Binary). Hint: Bina... |
 | `to_char` | Partly | 1 of 9 examples. Fails: Error during planning: Execution error: Function 'to\_char' user-defined coercion failed with: This feature is not... |
 | `to_varchar` | Partly | 1 of 9 examples. Fails: Error during planning: Execution error: Function 'to\_varchar' user-defined coercion failed with: This feature is ... |

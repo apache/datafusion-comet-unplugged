@@ -31,9 +31,18 @@ impl ExprPlanner for SparkOperatorPlanner {
     /// `%`, for which a zero divisor is an error in ANSI mode, and gives NULL without it.
     fn plan_binary_op(
         &self,
-        expr: RawBinaryExpr,
+        mut expr: RawBinaryExpr,
         schema: &DFSchema,
     ) -> Result<PlannerResult<RawBinaryExpr>> {
+        use BinaryOperator::{Divide, Minus, Modulo, Multiply, Plus};
+        if matches!(expr.op, Plus | Minus | Multiply | Divide | Modulo) {
+            let types = (expr.left.get_type(schema)?, expr.right.get_type(schema)?);
+            if types.0.is_string() && types.1.is_numeric() {
+                expr.left = cast(expr.left, number_type(&types.1));
+            } else if types.1.is_string() && types.0.is_numeric() {
+                expr.right = cast(expr.right, number_type(&types.0));
+            }
+        }
         let op = match expr.op {
             BinaryOperator::Plus => Arithmetic::Add,
             BinaryOperator::Minus => Arithmetic::Subtract,
@@ -181,6 +190,15 @@ fn take_ignore_nulls(
             "[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] The argument `ignoreNulls` of {name} must be a \
              constant boolean. SQLSTATE: 42K09"
         ),
+    }
+}
+
+/// What a string becomes in arithmetic with a number, in ANSI mode.
+fn number_type(other: &DataType) -> DataType {
+    if other.is_integer() {
+        DataType::Int64
+    } else {
+        DataType::Float64
     }
 }
 

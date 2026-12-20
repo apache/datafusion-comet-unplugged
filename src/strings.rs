@@ -31,7 +31,40 @@ pub fn string_functions() -> Vec<Arc<ScalarUDF>> {
         function("mask", &[Text, Text, Text, Text, Text], 4, text, mask),
         function("encode", &[Text, Text], 0, |_| Ok(DataType::Binary), encode),
         function("decode", &[Arg::Binary, Text], 0, text, decode),
+        validate_utf8(),
+        try_validate_utf8(),
     ]
+}
+
+pub fn validate_utf8() -> Arc<ScalarUDF> {
+    let text = |_: &[DataType]| Ok(DataType::Utf8);
+    function("validate_utf8", &[Arg::Binary], 0, text, |call| {
+        utf8(call, true)
+    })
+}
+
+pub fn try_validate_utf8() -> Arc<ScalarUDF> {
+    let text = |_: &[DataType]| Ok(DataType::Utf8);
+    function("try_validate_utf8", &[Arg::Binary], 0, text, |call| {
+        utf8(call, false)
+    })
+}
+
+fn utf8(call: &Call, strict: bool) -> Result<ArrayRef> {
+    let mut out = StringBuilder::new();
+    for value in call.args[0].as_binary::<i32>() {
+        match value.map(std::str::from_utf8) {
+            Some(Ok(text)) => out.append_value(text),
+            Some(Err(_)) if strict => {
+                return exec_err!(
+                    "[INVALID_UTF8_STRING] Invalid UTF8 byte sequence found in string. SQLSTATE: \
+                     22029"
+                )
+            }
+            _ => out.append_null(),
+        }
+    }
+    Ok(Arc::new(out.finish()))
 }
 
 /// `conv(number, from_base, to_base)`, of 64-bit numbers that are unsigned unless `to_base` is

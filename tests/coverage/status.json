@@ -61,7 +61,7 @@
    24
   ],
   "expressions/aggregate/collect_set_distinct_floating_fallback.sql": [
-   2,
+   3,
    7
   ],
   "expressions/aggregate/collect_set_floating_fallback.sql": [
@@ -205,7 +205,7 @@
    5
   ],
   "expressions/array/array_compact.sql": [
-   6,
+   20,
    20
   ],
   "expressions/array/array_concat.sql": [
@@ -253,7 +253,7 @@
    2
   ],
   "expressions/array/array_exists_native_lambda.sql": [
-   16,
+   17,
    19
   ],
   "expressions/array/array_exists_native_lambda_ansi.sql": [
@@ -277,7 +277,7 @@
    8
   ],
   "expressions/array/array_filter_native_lambda.sql": [
-   1,
+   41,
    43
   ],
   "expressions/array/array_filter_native_lambda_ansi.sql": [
@@ -293,7 +293,7 @@
    2
   ],
   "expressions/array/array_filter_native_lambda_unsupported_body.sql": [
-   2,
+   3,
    5
   ],
   "expressions/array/array_filter_numeric_nvl.sql": [
@@ -309,7 +309,7 @@
    6
   ],
   "expressions/array/array_intersect.sql": [
-   23,
+   24,
    25
   ],
   "expressions/array/array_intersect_collation.sql": [
@@ -357,7 +357,7 @@
    2
   ],
   "expressions/array/array_null_short_circuit_non_ansi.sql": [
-   1,
+   8,
    9
   ],
   "expressions/array/array_null_short_circuit_shuffle.sql": [
@@ -545,7 +545,7 @@
    33
   ],
   "expressions/array/sort_array.sql": [
-   35,
+   39,
    40
   ],
   "expressions/array/sort_array_floating_point.sql": [
@@ -565,7 +565,7 @@
    5
   ],
   "expressions/array/transform.sql": [
-   1,
+   11,
    11
   ],
   "expressions/array/try_element_at.sql": [
@@ -589,31 +589,31 @@
    2
   ],
   "expressions/cast/cast.sql": [
-   18,
+   21,
    22
   ],
   "expressions/cast/cast_array_to_string.sql": [
-   0,
+   2,
    2
   ],
   "expressions/cast/cast_boolean_to_decimal.sql": [
-   0,
+   9,
    9
   ],
   "expressions/cast/cast_boolean_to_decimal_ansi.sql": [
-   0,
+   11,
    11
   ],
   "expressions/cast/cast_complex.sql": [
-   4,
+   19,
    19
   ],
   "expressions/cast/cast_complex_ansi.sql": [
-   1,
+   4,
    4
   ],
   "expressions/cast/cast_complex_types_to_string.sql": [
-   0,
+   45,
    45
   ],
   "expressions/cast/cast_complex_types_to_string_legacy.sql": [
@@ -621,27 +621,27 @@
    4
   ],
   "expressions/cast/cast_decimal_to_primitive.sql": [
-   18,
+   25,
    25
   ],
   "expressions/cast/cast_decimal_to_primitive_ansi.sql": [
-   9,
+   18,
    20
   ],
   "expressions/cast/cast_double_to_string.sql": [
-   1,
+   2,
    2
   ],
   "expressions/cast/cast_duplicate_struct_fields.sql": [
-   3,
+   4,
    7
   ],
   "expressions/cast/cast_float_to_timestamp_ansi.sql": [
-   6,
+   8,
    8
   ],
   "expressions/cast/cast_literal_ansi.sql": [
-   6,
+   13,
    13
   ],
   "expressions/cast/cast_string_to_date_ansi.sql": [
@@ -649,7 +649,7 @@
    5
   ],
   "expressions/cast/cast_string_to_decimal_integral_digits.sql": [
-   0,
+   2,
    2
   ],
   "expressions/cast/cast_string_to_decimal_integral_digits_ansi.sql": [
@@ -657,15 +657,15 @@
    22
   ],
   "expressions/cast/cast_string_to_decimal_unicode_digits.sql": [
-   0,
+   2,
    4
   ],
   "expressions/cast/cast_string_to_decimal_unicode_digits_ansi.sql": [
-   3,
+   5,
    5
   ],
   "expressions/cast/cast_string_to_timestamp_zone_ids.sql": [
-   3,
+   7,
    7
   ],
   "expressions/cast/cast_string_trim.sql": [
@@ -677,7 +677,7 @@
    16
   ],
   "expressions/cast/cast_timestamp_ntz.sql": [
-   16,
+   21,
    21
   ],
   "expressions/cast/cast_timestamp_ntz_ansi.sql": [
@@ -685,11 +685,11 @@
    9
   ],
   "expressions/cast/cast_timestamp_signed_year.sql": [
-   6,
+   7,
    7
   ],
   "expressions/cast/limit_projection.sql": [
-   2,
+   4,
    4
   ],
   "expressions/cast/limit_projection_offset.sql": [
@@ -701,15 +701,15 @@
    2
   ],
   "expressions/cast/routing_cast_disabled.sql": [
-   1,
+   2,
    5
   ],
   "expressions/cast/routing_cast_enabled.sql": [
-   1,
+   2,
    5
   ],
   "expressions/cast/timestamp_labels.sql": [
-   0,
+   10,
    10
   ],
   "expressions/conditional/boolean.sql": [
@@ -725,7 +725,7 @@
    3
   ],
   "expressions/conditional/case_when_field_names.sql": [
-   0,
+   1,
    10
   ],
   "expressions/conditional/case_when_lazy.sql": [
@@ -829,7 +829,7 @@
    5
   ],
   "expressions/datetime/convert_timestamp_labels.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/convert_timezone.sql": [
@@ -1129,7 +1129,7 @@
    2
   ],
   "expressions/datetime/timestamp_labels.sql": [
-   0,
+   10,
    10
   ],
   "expressions/datetime/timestamp_micros.sql": [
@@ -1153,7 +1153,7 @@
    4
   ],
   "expressions/datetime/timestamp_seconds_timezone.sql": [
-   6,
+   10,
    10
   ],
   "expressions/datetime/timestampadd.sql": [
@@ -1453,7 +1453,7 @@
    6
   ],
   "expressions/map/map_extract_nested.sql": [
-   5,
+   8,
    10
   ],
   "expressions/map/map_filter.sql": [
@@ -1477,7 +1477,7 @@
    4
   ],
   "expressions/map/map_from_entries.sql": [
-   3,
+   4,
    4
   ],
   "expressions/map/map_from_entries_dedup_policy.sql": [
@@ -2405,7 +2405,7 @@
    56
   ],
   "float_semantics/expressions.sql": [
-   34,
+   40,
    60
   ],
   "float_semantics/keys.sql": [
@@ -2469,7 +2469,7 @@
    14
   ],
   "operators/topk_later_key_ansi.sql": [
-   35,
+   43,
    54
   ],
   "windows/nested_float_order_keys.sql": [
@@ -2651,7 +2651,7 @@
   "sql/Statements/`DROP TABLE`": "same",
   "sql/Statements/`INSERT INTO`": "same",
   "sql/Statements/`INSERT OVERWRITE`": "same",
-  "sql/Statements/`SET spark.sql.*`": "fails",
+  "sql/Statements/`SET spark.sql.*`": "same",
   "sql/Statements/`SHOW TABLES`": "fails",
   "sql/Window functions/Named `WINDOW`": "same",
   "sql/Window functions/`IGNORE NULLS`": "same",
@@ -2663,12 +2663,12 @@
   "types/ANSI mode/Division by zero is an error": "same",
   "types/ANSI mode/Integer overflow is an error": "same",
   "types/ANSI mode/Invalid cast is an error": "same",
-  "types/Casts/Array and struct to string": "fails",
-  "types/Casts/Double to string": "wrong",
+  "types/Casts/Array and struct to string": "same",
+  "types/Casts/Double to string": "same",
   "types/Casts/String to boolean": "same",
-  "types/Casts/String to date and timestamp": "fails",
+  "types/Casts/String to date and timestamp": "same",
   "types/Casts/String to numbers": "same",
-  "types/Casts/Timestamp to string": "wrong",
+  "types/Casts/Timestamp to string": "same",
   "types/Casts/`try_cast`": "same",
   "types/Data types/`ARRAY`": "same",
   "types/Data types/`BINARY`": "same",
@@ -2695,7 +2695,7 @@
   "types/Type coercion/Integer division": "same",
   "types/Type coercion/Integers of different widths": "same",
   "types/Type coercion/String and date": "same",
-  "types/Type coercion/String and number": "fails",
+  "types/Type coercion/String and number": "same",
   "types/Type coercion/`UNION` of different types": "same",
   "types/Type coercion/`coalesce` of different types": "same",
   "types/Type coercion/`sum` of integers and decimals": "fails"

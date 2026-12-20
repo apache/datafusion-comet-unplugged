@@ -9,18 +9,18 @@
 use std::sync::Arc;
 
 use datafusion::arrow::compute::can_cast_types;
-use datafusion::arrow::datatypes::{DataType, TimeUnit};
+use datafusion::arrow::datatypes::{DataType, Field, TimeUnit};
 use datafusion::common::config::ConfigOptions;
 use datafusion::common::{plan_err, DFSchema, Result, ScalarValue};
 use datafusion::functions::expr_fn::{coalesce, current_date, date_part, now, nullif};
 use datafusion::logical_expr::planner::PlannerResult;
 use datafusion::logical_expr::{
-    binary_expr, cast, lit, try_cast, Case, Expr, ExprSchemable, Operator, ScalarUDF,
+    binary_expr, cast, lit, Case, Expr, ExprSchemable, Operator, ScalarUDF,
 };
 use datafusion_spark_sql::planner::PlannerExtension;
 
 use crate::connect::catalog_string;
-use crate::{collections, time, try_arithmetic};
+use crate::{collections, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
 /// for those in [`ARGUMENTS`].
@@ -82,18 +82,58 @@ enum To {
     Date,
     Timestamp,
     Int,
+    /// A string, if it is a number, a boolean or a time.
+    Text,
+    /// An array of strings.
+    Texts,
 }
+
+const TEXT: &[To] = &[To::Text, To::Text, To::Text];
 
 const ARGUMENTS: &[(&str, &[To])] = &[
     ("add_months", &[To::Date, To::Int]),
+    ("array_join", &[To::Texts, To::Text, To::Text]),
+    ("ascii", TEXT),
+    ("bit_length", TEXT),
+    ("btrim", TEXT),
+    ("char_length", TEXT),
+    ("character_length", TEXT),
+    ("contains", TEXT),
     ("date_add", &[To::Date, To::Int]),
     ("date_sub", &[To::Date, To::Int]),
     ("dateadd", &[To::Date, To::Int]),
     ("dayofweek", &[To::Date]),
+    ("endswith", TEXT),
     ("hour", &[To::Timestamp]),
+    ("initcap", TEXT),
+    ("instr", TEXT),
     ("last_day", &[To::Date]),
+    ("lcase", TEXT),
+    ("left", &[To::Text]),
+    ("len", TEXT),
+    ("length", TEXT),
+    ("levenshtein", TEXT),
+    ("lower", TEXT),
+    ("lpad", &[To::Text]),
+    ("ltrim", TEXT),
     ("minute", &[To::Timestamp]),
+    ("octet_length", TEXT),
+    ("repeat", &[To::Text]),
+    ("replace", TEXT),
+    ("right", &[To::Text]),
+    ("rpad", &[To::Text]),
+    ("rtrim", TEXT),
     ("second", &[To::Timestamp]),
+    ("soundex", TEXT),
+    ("split", &[To::Text]),
+    ("startswith", TEXT),
+    ("substr", &[To::Text]),
+    ("substring", &[To::Text]),
+    ("substring_index", &[To::Text, To::Text, To::Int]),
+    ("translate", TEXT),
+    ("trim", TEXT),
+    ("ucase", TEXT),
+    ("upper", TEXT),
     ("weekday", &[To::Date]),
 ];
 
@@ -171,6 +211,13 @@ impl Call<'_> {
             }
             To::Int if given.is_string() || matches!(given, DataType::Int8 | DataType::Int16) => {
                 cast(arg, DataType::Int32)
+            }
+            To::Text if given.is_numeric() || given == DataType::Boolean || is_time => {
+                cast(arg, DataType::Utf8)
+            }
+            To::Texts if matches!(&given, DataType::List(f) if !f.data_type().is_string()) => {
+                let item = Field::new_list_field(DataType::Utf8, true);
+                cast(arg, DataType::List(Arc::new(item)))
             }
             _ => arg,
         })
@@ -258,19 +305,18 @@ impl Call<'_> {
                 let local = DataType::Timestamp(TimeUnit::Microsecond, None);
                 cast(cast(now(), self.timestamp()), local)
             }
-            "validate_utf8" => {
+            "validate_utf8" | "try_validate_utf8" => {
                 let [arg] = self.take(args)?;
-                cast(arg, DataType::Utf8)
-            }
-            "try_validate_utf8" => {
-                let [arg] = self.take(args)?;
-                // The cast of bytes to a string fails where they are not one.
-                match arg {
-                    Expr::Cast(c) if c.field.data_type() == &DataType::Utf8 => {
-                        try_cast(*c.expr, DataType::Utf8)
-                    }
-                    arg => try_cast(arg, DataType::Utf8),
-                }
+                // Our strings are always valid, so this looks at the bytes that one is cast from.
+                let arg = match arg {
+                    Expr::Cast(c) if c.field.data_type() == &DataType::Utf8 => *c.expr,
+                    arg => arg,
+                };
+                let function = match self.name {
+                    "validate_utf8" => strings::validate_utf8(),
+                    _ => strings::try_validate_utf8(),
+                };
+                function.call(vec![arg])
             }
             "array_prepend" => return self.array_prepend(args),
             "decode" if args.len() != 2 => self.decode_cases(args)?,

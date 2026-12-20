@@ -11,13 +11,13 @@ use datafusion::arrow::array::{
 };
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::compute::{concat, take};
-use datafusion::arrow::datatypes::{DataType, Field};
+use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
 use datafusion::common::{plan_err, DFSchema, Result};
 use datafusion::functions_nested::expr_fn::{array_has, map_keys};
 use datafusion::logical_expr::binary::comparison_coercion;
 use datafusion::logical_expr::{
-    ColumnarValue, Expr, ExprSchemable, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
-    Volatility,
+    ColumnarValue, Expr, ExprSchemable, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF,
+    ScalarUDFImpl, Signature, Volatility,
 };
 
 use crate::expand::cast_to;
@@ -28,6 +28,9 @@ pub fn collection_functions() -> Vec<Arc<ScalarUDF>> {
     vec![
         function("array_size", &[Arg::Any], 0, array_size_type, array_size),
         array_prepend(),
+        Arc::new(ScalarUDF::new_from_impl(SparkArray {
+            inner: datafusion_spark::function::array::array(),
+        })),
         Arc::new(ScalarUDF::new_from_impl(MapConcat {
             signature: Signature::user_defined(Volatility::Immutable),
         })),
@@ -247,5 +250,51 @@ impl ScalarUDFImpl for MapConcat {
         Ok(ColumnarValue::Array(map(
             to, &lengths, keys, values, nulls,
         )?))
+    }
+}
+
+/// datafusion-spark's `array`, which cannot find the common type of some of Spark's types, such as
+/// a binary and a NULL.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct SparkArray {
+    inner: Arc<ScalarUDF>,
+}
+
+impl ScalarUDFImpl for SparkArray {
+    fn name(&self) -> &str {
+        "array"
+    }
+
+    fn signature(&self) -> &Signature {
+        self.inner.signature()
+    }
+
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        let mut given = arg_types.iter().filter(|t| !t.is_null());
+        let Some(first) = given.next() else {
+            return Ok(arg_types.to_vec());
+        };
+        let common = given.try_fold(first.clone(), |common, t| match (&common, t) {
+            (a, b) if a == b => Some(common),
+            (DataType::Date32, DataType::Timestamp(..)) => Some(t.clone()),
+            (DataType::Timestamp(..), DataType::Date32) => Some(common),
+            _ => None,
+        });
+        match common {
+            Some(common) => Ok(vec![common; arg_types.len()]),
+            None => self.inner.coerce_types(arg_types),
+        }
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        self.inner.return_type(arg_types)
+    }
+
+    fn return_field_from_args(&self, args: ReturnFieldArgs) -> Result<FieldRef> {
+        self.inner.return_field_from_args(args)
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        self.inner.invoke_with_args(args)
     }
 }

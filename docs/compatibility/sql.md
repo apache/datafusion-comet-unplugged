@@ -124,7 +124,7 @@ planner, which can plan some of the same syntax with another meaning.
 | `CREATE DATABASE`, `USE` | Fails | Statement is not supported: USE db\_one |
 | `SHOW TABLES` | Fails | Statement is not supported: SHOW TABLES LIKE 'emp' |
 | `DESCRIBE TABLE` | Different result | `[[id, Int32, YES], [name, Utf8, YES], [dept, Utf8, YES], ...`, Spark gives `[[id, int, NULL], [name, string, NULL], [dept, string, NU...` |
-| `SET spark.sql.*` | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Int32 caused by Arrow error: Cast error: C... |
+| `SET spark.sql.*` | Same as Spark |  |
 | `CACHE TABLE` | Fails | Statement is not supported: CACHE TABLE emp |
 | `CREATE FUNCTION` with a SQL body | Fails | External error: CREATE FUNCTION is not supported yet at line 1, column 18 |
 | Session variables | Fails | External error: Expected a statement, found 'DECLARE' at line 1, column 1 |
