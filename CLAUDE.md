@@ -31,6 +31,7 @@ runs the binary in `target/debug`, and an old one gives the old statuses.
 the copy is needed, keep it small, test it in `crates/sql/tests`, and add it to the list in
 [crates/sql/VENDORED.md](crates/sql/VENDORED.md).
 
+New functions go in `src`, not in a pull request to datafusion-spark. They move there later, when asked.
 `crates/functions` has functions that are in pull requests to datafusion-spark. Its files are the same as
 there. Change them there first, then copy them, as [crates/functions/VENDORED.md](crates/functions/VENDORED.md)
 says.
@@ -39,10 +40,11 @@ says.
 
 1. Run the suite without `--update`. It lists what got better and what got worse. The function should be
    under "Better". `tests/coverage/details.json` says why each failing example and query fails.
-2. Look into everything under "Worse" before going on. A function registered in `src/functions.rs` or as an
-   alias in `src/lib.rs` can shadow another one.
+2. Look into everything under "Worse" before going on. A function registered in `src`, or as an
+   alias in `src/lib.rs`, can shadow another one.
 3. If no feature in `tests/coverage/features.py` covers the change, add one, and record Spark's answer. Do
-   not write the answer by hand.
+   not write the answer by hand. For the edge cases of a function, add lines to `tests/functions.txt`, with
+   the answers of Spark.
 4. Run with `--update`, and commit `status.json` and the pages with the code.
 5. Read the text by hand in the page of `docs/compatibility/` for claims that are no longer true, and
    remove what is done from `docs/roadmap.md`.
@@ -51,7 +53,7 @@ says.
 
 1. Run the suite on `main` first, so that the changes you see come from the new version.
 2. Update `Cargo.toml` and `Cargo.lock`, build, and run the suite, with Comet's SQL file tests.
-3. Look for what this project no longer needs: a function in `src/functions.rs` or
+3. Look for what this project no longer needs: a function in `src` or
    `crates/functions`, an alias in `src/lib.rs` or
    a change in [crates/sql/VENDORED.md](crates/sql/VENDORED.md) that the new version has. Remove it, and
    check that the statuses stay. Once datafusion-spark-sql is released, remove `crates/sql` itself.

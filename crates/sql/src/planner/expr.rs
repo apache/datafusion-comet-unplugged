@@ -334,10 +334,14 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 self.field_access(base, &field.value, schema)
             }
             ast::Expr::Extract { field, expr } => {
-                let args = vec![
+                let mut args = vec![
                     lit(field.value.to_lowercase()),
                     self.plan_expr_inner(expr, schema, ctx)?,
                 ];
+                match self.plan_extension_function("date_part", args, schema)? {
+                    PlannerResult::Planned(expr) => return Ok(expr),
+                    PlannerResult::Original(original) => args = original,
+                }
                 self.plan_special_form(
                     "EXTRACT",
                     args,
@@ -1133,6 +1137,28 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
         }
 
+        // `array_sort` is a scalar function without a comparator, and not with one.
+        if has_lambda(&function.args)
+            && let Some(func) = self.context.get_higher_order_meta(&name)
+        {
+            return self.plan_higher_order_function(func, &function.args, schema, ctx);
+        }
+
+        let mut planned = None;
+        if self.extensions.iter().any(|e| e.has_function(&name))
+            && !function.distinct
+            && function.filter.is_none()
+        {
+            let (args, names) =
+                self.plan_function_args(&name, &function.args, schema, ctx)?;
+            if names.iter().all(Option::is_none) {
+                match self.plan_extension_function(&name, args, schema)? {
+                    PlannerResult::Planned(expr) => return Ok(expr),
+                    PlannerResult::Original(args) => planned = Some((args, names)),
+                }
+            }
+        }
+
         if let Some(func) = self.context.get_function_meta(&name) {
             if function.distinct
                 || function.filter.is_some()
@@ -1142,8 +1168,10 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     "{name} is not an aggregate function, so it cannot have DISTINCT, FILTER or WITHIN GROUP"
                 );
             }
-            let (args, arg_names) =
-                self.plan_function_args(&name, &function.args, schema, ctx)?;
+            let (args, arg_names) = match planned {
+                Some(planned) => planned,
+                None => self.plan_function_args(&name, &function.args, schema, ctx)?,
+            };
             let args = resolve_names(
                 &name,
                 func.signature().parameter_names.as_deref(),
@@ -1236,6 +1264,22 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             return plan_err!("Window function {name} requires an OVER clause");
         }
         plan_err!("Unknown function `{name}`")
+    }
+
+    /// Plans a function with the extensions.
+    fn plan_extension_function(
+        &self,
+        name: &str,
+        mut args: Vec<Expr>,
+        schema: &DFSchema,
+    ) -> Result<PlannerResult<Vec<Expr>>> {
+        for extension in self.extensions.iter().filter(|e| e.has_function(name)) {
+            match extension.plan_function(name, args, schema, self.context.options())? {
+                PlannerResult::Original(original) => args = original,
+                planned => return Ok(planned),
+            }
+        }
+        Ok(PlannerResult::Original(args))
     }
 
     /// Plans function arguments. `*` expands to the columns of `schema`.
@@ -1625,6 +1669,11 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         let body = self.plan_expr_inner(body, schema, &mut lambda_ctx)?;
         Ok(Lambda::new(names, body))
     }
+}
+
+fn has_lambda(args: &[FunctionArg]) -> bool {
+    args.iter()
+        .any(|a| matches!(a, FunctionArg::Unnamed(ast::Expr::Lambda { .. })))
 }
 
 pub(crate) fn sort_expr(expr: Expr, item: &ast::OrderByExpr) -> SortExpr {

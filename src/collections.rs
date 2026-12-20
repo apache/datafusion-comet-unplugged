@@ -1,0 +1,251 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+// SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+//! Spark's functions of arrays and maps that neither datafusion-spark nor DataFusion has.
+
+use std::sync::Arc;
+
+use datafusion::arrow::array::{
+    new_empty_array, new_null_array, Array, ArrayRef, AsArray, Int32Array, UInt32Array,
+};
+use datafusion::arrow::buffer::NullBuffer;
+use datafusion::arrow::compute::{concat, take};
+use datafusion::arrow::datatypes::{DataType, Field};
+use datafusion::common::{plan_err, DFSchema, Result};
+use datafusion::functions_nested::expr_fn::{array_has, map_keys};
+use datafusion::logical_expr::binary::comparison_coercion;
+use datafusion::logical_expr::{
+    ColumnarValue, Expr, ExprSchemable, ScalarFunctionArgs, ScalarUDF, ScalarUDFImpl, Signature,
+    Volatility,
+};
+
+use crate::expand::cast_to;
+use crate::lambda::{check_keys, entry_fields, list, map, map_type, Elements};
+use crate::udf::{function, Arg, Call};
+
+pub fn collection_functions() -> Vec<Arc<ScalarUDF>> {
+    vec![
+        function("array_size", &[Arg::Any], 0, array_size_type, array_size),
+        array_prepend(),
+        Arc::new(ScalarUDF::new_from_impl(MapConcat {
+            signature: Signature::user_defined(Volatility::Immutable),
+        })),
+    ]
+}
+
+fn array_size_type(args: &[DataType]) -> Result<DataType> {
+    match &args[0] {
+        DataType::List(_) | DataType::Null => Ok(DataType::Int32),
+        other => plan_err!(
+            "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] array_size takes an array, not {other}. \
+             SQLSTATE: 42K09"
+        ),
+    }
+}
+
+fn array_size(call: &Call) -> Result<ArrayRef> {
+    let DataType::List(_) = call.args[0].data_type() else {
+        return Ok(new_null_array(&DataType::Int32, call.rows));
+    };
+    let arrays = call.args[0].as_list::<i32>();
+    let sizes = arrays.offsets().lengths().map(|n| n as i32);
+    Ok(Arc::new(Int32Array::new(
+        sizes.collect(),
+        arrays.nulls().cloned(),
+    )))
+}
+
+/// `array` and `item`, with the items of both cast to the wider of their types.
+pub fn with_common_item(
+    name: &str,
+    array: Expr,
+    item: Expr,
+    schema: &DFSchema,
+) -> Result<(Expr, Expr)> {
+    let (array_type, given) = (array.get_type(schema)?, item.get_type(schema)?);
+    let DataType::List(field) = &array_type else {
+        return plan_err!(
+            "[DATATYPE_MISMATCH.ARRAY_FUNCTION_DIFF_TYPES] {name} takes an array, not \
+             {array_type}. SQLSTATE: 42K09"
+        );
+    };
+    let common = if field.data_type() == &given || given.is_null() {
+        Some(field.data_type().clone())
+    } else if field.data_type().is_null() {
+        Some(given.clone())
+    } else {
+        comparison_coercion(field.data_type(), &given)
+    };
+    let Some(common) = common else {
+        return plan_err!(
+            "[DATATYPE_MISMATCH.ARRAY_FUNCTION_DIFF_TYPES] {name} cannot combine an array of {} \
+             with {given}. SQLSTATE: 42K09",
+            field.data_type()
+        );
+    };
+    let list = DataType::List(Arc::new(Field::new_list_field(common.clone(), true)));
+    Ok((
+        cast_to(array, &list, schema)?,
+        cast_to(item, &common, schema)?,
+    ))
+}
+
+pub fn array_prepend() -> Arc<ScalarUDF> {
+    function(
+        "array_prepend",
+        &[Arg::Any, Arg::Any],
+        0,
+        |args| Ok(args[0].clone()),
+        |call| {
+            let arrays = Elements::new(&call.args[0])?;
+            let items = &call.args[1];
+            let both = concat(&[arrays.values.as_ref(), items.as_ref()])?;
+            let mut indices = vec![];
+            let mut lengths = vec![];
+            for (row, (start, n)) in arrays.starts().into_iter().zip(&arrays.lengths).enumerate() {
+                if call.args[0].is_null(row) {
+                    lengths.push(0);
+                    continue;
+                }
+                indices.push((arrays.values.len() + row) as u32);
+                indices.extend(start as u32..(start + n) as u32);
+                lengths.push(n + 1);
+            }
+            let values = take(&both, &UInt32Array::from(indices), None)?;
+            list(
+                call.return_type,
+                &lengths,
+                values,
+                call.args[0].nulls().cloned(),
+            )
+        },
+    )
+}
+
+pub fn map_contains_key(map: Expr, key: Expr, schema: &DFSchema) -> Result<Expr> {
+    let (map_type, given) = (map.get_type(schema)?, key.get_type(schema)?);
+    let keys = entry_fields(&map_type)?.0;
+    if given.is_null() {
+        return plan_err!(
+            "[DATATYPE_MISMATCH.NULL_TYPE] Cannot resolve `map_contains_key` due to data type \
+             mismatch: Null typed values cannot be used as arguments. SQLSTATE: 42K09"
+        );
+    }
+    let Some(common) = comparison_coercion(keys.data_type(), &given) else {
+        return plan_err!(
+            "[DATATYPE_MISMATCH.MAP_FUNCTION_DIFF_TYPES] map_contains_key cannot look for {given} \
+             in a map with keys of {}. SQLSTATE: 42K09",
+            keys.data_type()
+        );
+    };
+    let list = DataType::List(Arc::new(Field::new_list_field(common.clone(), true)));
+    let keys = cast_to(map_keys(map), &list, schema)?;
+    Ok(array_has(keys, cast_to(key, &common, schema)?))
+}
+
+/// `map_concat(map, ..)`, in which a key that two maps have is an error.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct MapConcat {
+    signature: Signature,
+}
+
+impl ScalarUDFImpl for MapConcat {
+    fn name(&self) -> &str {
+        "map_concat"
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        let mut common: Option<(DataType, DataType)> = None;
+        for t in arg_types {
+            let (key, value) = entry_fields(t)?;
+            let (key, value) = (key.data_type().clone(), value.data_type().clone());
+            common = Some(match common {
+                None => (key, value),
+                Some((k, v)) => {
+                    let wider = |a: &DataType, b: &DataType| {
+                        if a == b || b.is_null() {
+                            Some(a.clone())
+                        } else if a.is_null() {
+                            Some(b.clone())
+                        } else {
+                            comparison_coercion(a, b)
+                        }
+                    };
+                    match (wider(&k, &key), wider(&v, &value)) {
+                        (Some(k), Some(v)) => (k, v),
+                        _ => {
+                            return plan_err!(
+                                "[DATATYPE_MISMATCH.DATA_DIFF_TYPES] The maps of map_concat have \
+                                 different types. SQLSTATE: 42K09"
+                            )
+                        }
+                    }
+                }
+            });
+        }
+        Ok(match common {
+            Some((key, value)) => vec![map_type(&key, &value); arg_types.len()],
+            None => vec![],
+        })
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        Ok(match arg_types.first() {
+            Some(t) => t.clone(),
+            None => map_type(&DataType::Utf8, &DataType::Utf8),
+        })
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let to = args.return_field.data_type();
+        let maps = args.args.iter().map(|a| a.to_array(args.number_rows));
+        let maps = maps.collect::<Result<Vec<_>>>()?;
+        if maps.is_empty() {
+            let (key, value) = entry_fields(to)?;
+            let (key, value) = (
+                new_empty_array(key.data_type()),
+                new_empty_array(value.data_type()),
+            );
+            return Ok(ColumnarValue::Array(map(
+                to,
+                &vec![0; args.number_rows],
+                key,
+                value,
+                None,
+            )?));
+        }
+        let nulls = maps.iter().fold(None, |n: Option<NullBuffer>, m| {
+            NullBuffer::union(n.as_ref(), m.nulls())
+        });
+        let maps = maps.iter().map(Elements::new).collect::<Result<Vec<_>>>()?;
+        let starts: Vec<_> = maps.iter().map(|m| m.starts()).collect();
+        let values: Vec<&dyn Array> = maps.iter().map(|m| m.values.as_ref()).collect();
+        let entries = concat(&values)?;
+        let mut indices = vec![];
+        let mut lengths = vec![];
+        for row in 0..args.number_rows {
+            let before = indices.len();
+            let mut offset = 0;
+            for (map, starts) in maps.iter().zip(&starts) {
+                if nulls.as_ref().is_none_or(|n| n.is_valid(row)) {
+                    let start = (offset + starts[row]) as u32;
+                    indices.extend(start..start + map.lengths[row] as u32);
+                }
+                offset += map.values.len();
+            }
+            lengths.push(indices.len() - before);
+        }
+        let entries = take(&entries, &UInt32Array::from(indices), None)?;
+        let entries = entries.as_struct();
+        check_keys(entries.column(0), &lengths)?;
+        let (keys, values) = (Arc::clone(entries.column(0)), Arc::clone(entries.column(1)));
+        Ok(ColumnarValue::Array(map(
+            to, &lengths, keys, values, nulls,
+        )?))
+    }
+}

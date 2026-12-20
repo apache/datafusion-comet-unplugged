@@ -104,11 +104,11 @@ planner, which can plan some of the same syntax with another meaning.
 | `LIKE ANY` | Same as Spark |  |
 | `::` casts | Same as Spark |  |
 | Casts as functions `int(x)` | Same as Spark |  |
-| Lambdas | Missing | no function `transform` |
+| Lambdas | Same as Spark |  |
 | Array index and map key `a[0]`, `m['k']` | Same as Spark |  |
 | Struct field `s.a` | Same as Spark |  |
 | `EXTRACT` | Same as Spark |  |
-| Named arguments `f(x => 1)` | Missing | no function `mask` |
+| Named arguments `f(x => 1)` | Fails | mask does not support named arguments |
 | Parameters | Fails | Placeholder '$a' was not provided a value for execution. |
 
 ## Statements

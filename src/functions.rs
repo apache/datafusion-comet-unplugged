@@ -47,24 +47,28 @@ pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
         checked_arithmetic(Arithmetic::Subtract),
         checked_arithmetic(Arithmetic::Multiply),
         array_item(),
+        Arc::new(ScalarUDF::new_from_impl(ArrayItem::new(true))),
     ]
 }
 
 /// The function for `array[index]`.
 pub fn array_item() -> Arc<ScalarUDF> {
-    Arc::new(ScalarUDF::new_from_impl(ArrayItem::new()))
+    Arc::new(ScalarUDF::new_from_impl(ArrayItem::new(false)))
 }
 
 /// Spark's `array[index]`: the index counts from 0, and one out of bounds is an error in ANSI
 /// mode, and NULL without it.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct ArrayItem {
+    /// Whether this is Spark's `get`, which returns NULL for an index out of bounds in any mode.
+    get: bool,
     signature: Signature,
 }
 
 impl ArrayItem {
-    fn new() -> Self {
+    fn new(get: bool) -> Self {
         Self {
+            get,
             signature: Signature::any(2, Volatility::Immutable),
         }
     }
@@ -72,7 +76,11 @@ impl ArrayItem {
 
 impl ScalarUDFImpl for ArrayItem {
     fn name(&self) -> &str {
-        "spark_array_item"
+        if self.get {
+            "get"
+        } else {
+            "spark_array_item"
+        }
     }
 
     fn signature(&self) -> &Signature {
@@ -87,7 +95,7 @@ impl ScalarUDFImpl for ArrayItem {
     }
 
     fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
-        let ansi = args.config_options.execution.enable_ansi_mode;
+        let ansi = !self.get && args.config_options.execution.enable_ansi_mode;
         let arrays = args.args[0].to_array(args.number_rows)?;
         let indexes = args.args[1].to_array(args.number_rows)?;
         let indexes = compute::cast(&indexes, &DataType::Int64)?;
@@ -334,7 +342,7 @@ impl ScalarUDFImpl for Random {
 }
 
 /// Spark's `assert_true(condition, message)`: NULL where the condition is true, an error where
-/// it is false or NULL. The planner gives it Spark's message when the call has none.
+/// it is false or NULL. Spark Connect gives it Spark's message when the call has none.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct AssertTrue {
     signature: Signature,
@@ -343,8 +351,11 @@ struct AssertTrue {
 impl AssertTrue {
     fn new() -> Self {
         Self {
-            signature: Signature::exact(
-                vec![DataType::Boolean, DataType::Utf8],
+            signature: Signature::one_of(
+                vec![
+                    TypeSignature::Exact(vec![DataType::Boolean]),
+                    TypeSignature::Exact(vec![DataType::Boolean, DataType::Utf8]),
+                ],
                 Volatility::Volatile,
             ),
         }
@@ -374,9 +385,10 @@ impl ScalarUDFImpl for AssertTrue {
         let Some(failed) = (0..n).find(|&i| conditions.is_null(i) || !conditions.value(i)) else {
             return Ok(ColumnarValue::Array(Arc::new(NullArray::new(n))));
         };
-        let message = match &args.args[1] {
-            ColumnarValue::Scalar(m) => m.clone(),
-            ColumnarValue::Array(m) => ScalarValue::try_from_array(m, failed)?,
+        let message = match args.args.get(1) {
+            Some(ColumnarValue::Scalar(m)) => m.clone(),
+            Some(ColumnarValue::Array(m)) => ScalarValue::try_from_array(m, failed)?,
+            None => ScalarValue::from("the condition is not true!"),
         };
         exec_err!("{USER_RAISED_EXCEPTION} {message}")
     }

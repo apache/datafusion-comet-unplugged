@@ -16,10 +16,10 @@ Measured with datafusion-spark 56.1.0, DataFusion 56.0.0 and Ballista 56.0.0, ag
 
 | | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Functions](functions.md) | 244 | 46 | 16 | 2 | 48 | 159 | 515 |
-| [SQL syntax](sql.md) | 55 |  | 1 | 1 | 16 | 3 | 76 |
+| [Functions](functions.md) | 318 | 61 | 11 | 2 | 34 | 89 | 515 |
+| [SQL syntax](sql.md) | 56 |  | 1 | 1 | 17 | 1 | 76 |
 | [Types and casts](types.md) | 32 |  |  | 3 | 4 | 1 | 40 |
-| [Spark Connect](spark-connect.md) | 36 |  | 1 | 1 | 19 |  | 57 |
+| [Spark Connect](spark-connect.md) | 37 |  | 1 | 1 | 18 |  | 57 |
 
 ## Comet's SQL file tests
 
@@ -28,29 +28,29 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 | Tests | Pass | Total | |
 |---|---|---|---|
 | `expressions/aggregate` | 229 | 551 | 42% |
-| `expressions/array` | 545 | 1055 | 52% |
+| `expressions/array` | 657 | 1055 | 62% |
 | `expressions/bitwise` | 18 | 18 | 100% |
 | `expressions/cast` | 146 | 321 | 45% |
-| `expressions/conditional` | 144 | 214 | 67% |
+| `expressions/conditional` | 151 | 214 | 71% |
 | `expressions/csv` | 0 | 19 | 0% |
-| `expressions/datetime` | 248 | 766 | 32% |
-| `expressions/decimal` | 24 | 42 | 57% |
+| `expressions/datetime` | 421 | 766 | 55% |
+| `expressions/decimal` | 30 | 42 | 71% |
 | `expressions/hash` | 30 | 32 | 94% |
 | `expressions/json` | 8 | 11 | 73% |
-| `expressions/map` | 136 | 292 | 47% |
-| `expressions/math` | 239 | 309 | 77% |
-| `expressions/misc` | 18 | 103 | 17% |
-| `expressions/string` | 440 | 750 | 59% |
+| `expressions/map` | 172 | 292 | 59% |
+| `expressions/math` | 252 | 309 | 82% |
+| `expressions/misc` | 21 | 103 | 20% |
+| `expressions/string` | 591 | 750 | 79% |
 | `expressions/struct` | 9 | 28 | 32% |
 | `expressions/url` | 100 | 115 | 87% |
 | `expressions/window` | 24 | 24 | 100% |
 | `expressions/xml` | 0 | 4 | 0% |
 | `expressions/xpath` | 0 | 6 | 0% |
-| `float_semantics` | 323 | 390 | 83% |
+| `float_semantics` | 324 | 390 | 83% |
 | `join` | 54 | 56 | 96% |
-| `operators` | 57 | 92 | 62% |
+| `operators` | 62 | 92 | 67% |
 | `windows` | 127 | 199 | 64% |
-| **All** | 2919 | 5397 | 54% |
+| **All** | 3426 | 5397 | 63% |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->
 

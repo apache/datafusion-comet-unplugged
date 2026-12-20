@@ -9,6 +9,7 @@ mod catalog;
 mod config;
 mod ddl;
 mod error;
+mod lambda;
 mod plan;
 mod select;
 mod service;
@@ -24,3 +25,4 @@ pub mod proto {
 }
 
 pub use service::{Backend, SparkConnectServer};
+pub(crate) use types::catalog_string;
