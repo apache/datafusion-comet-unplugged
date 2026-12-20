@@ -14,13 +14,13 @@ use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDe
 use datafusion::arrow::array::{
     Array, ArrayBuilder, ArrayRef, AsArray, Date32Array, Decimal128Array, Float64Builder,
     Int64Array, Int64Builder, IntervalYearMonthArray, ListBuilder, PrimitiveBuilder,
-    TimestampMicrosecondArray, TimestampMicrosecondBuilder,
+    Time64MicrosecondArray, TimestampMicrosecondArray, TimestampMicrosecondBuilder,
 };
 use datafusion::arrow::compute::cast;
 use datafusion::arrow::datatypes::{
     ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, Field, Float64Type, Int16Type,
-    Int32Type, Int64Type, Int8Type, IntervalMonthDayNanoType, IntervalUnit, TimeUnit,
-    TimestampMicrosecondType,
+    Int32Type, Int64Type, Int8Type, IntervalMonthDayNanoType, IntervalUnit, Time64MicrosecondType,
+    TimeUnit, TimestampMicrosecondType,
 };
 use datafusion::arrow::temporal_conversions::date32_to_datetime;
 use datafusion::common::{exec_err, not_impl_err, plan_err, DataFusionError, Result};
@@ -40,6 +40,27 @@ fn in_utc() -> DataType {
 
 fn local() -> DataType {
     DataType::Timestamp(TimeUnit::Microsecond, None)
+}
+
+fn days_type(given: &[DataType]) -> Result<DataType> {
+    match &given[0] {
+        DataType::Date32 | DataType::Null => Ok(DataType::Int32),
+        given => unexpected_input("DATE", given),
+    }
+}
+
+fn units_type(given: &[DataType]) -> Result<DataType> {
+    match &given[0] {
+        DataType::Timestamp(_, Some(_)) | DataType::Null => Ok(DataType::Int64),
+        given => unexpected_input("TIMESTAMP", given),
+    }
+}
+
+fn unexpected_input<T>(expected: &str, given: &DataType) -> Result<T> {
+    plan_err!(
+        "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] The first parameter requires the \"{expected}\" \
+         type, however it has the type {given}. SQLSTATE: 42K09"
+    )
 }
 
 macro_rules! functions {
@@ -78,6 +99,21 @@ functions! {
             Ok(Arc::new(seconds.collect::<Int64Array>()))
         },
     );
+    // datafusion-spark's functions of these names have no implementation, and become a call of
+    // DataFusion's `date_trunc` or a cast when a plan is optimized. An executor finds a function by
+    // its name, so it takes the call for one of datafusion-spark's. The scheduler analyzes the plan
+    // again, and takes the cast for Spark's, which is in seconds.
+    date_trunc = function("date_trunc", &[Text, Any], 0, |args| Ok(args[1].clone()), truncate);
+    trunc = function("trunc", &[Any, Text], 0, |_| Ok(DataType::Date32), truncate_dates);
+    time_trunc = function("time_trunc", &[Text, Any], 0, |args| Ok(args[1].clone()), |call| {
+        truncate_times(call)
+    });
+    unix_date = function("unix_date", &[Any], 0, days_type, |call| {
+        Ok(cast(&call.args[0], &DataType::Int32)?)
+    });
+    unix_seconds = function("unix_seconds", &[Any], 0, units_type, |call| since_epoch(call, MICROS));
+    unix_millis = function("unix_millis", &[Any], 0, units_type, |call| since_epoch(call, 1_000));
+    unix_micros = function("unix_micros", &[Any], 0, units_type, |call| since_epoch(call, 1));
     convert_timezone = function(
         "spark_convert_timezone",
         &[Text, Text, Time],
@@ -1146,4 +1182,101 @@ impl ScalarUDFImpl for Sequence {
         };
         Ok(ColumnarValue::Array(out))
     }
+}
+
+/// The first day of the period of `unit` that `date` is in. `None` for other units.
+fn first_day(unit: &str, date: NaiveDate) -> Option<NaiveDate> {
+    match unit {
+        "YEAR" | "YYYY" | "YY" => date.with_day(1)?.with_month(1),
+        "QUARTER" => date.with_day(1)?.with_month(date.month0() / 3 * 3 + 1),
+        "MONTH" | "MON" | "MM" => date.with_day(1),
+        "WEEK" => date.checked_sub_days(Days::new(date.weekday().num_days_from_monday().into())),
+        _ => None,
+    }
+}
+
+/// `trunc(date, unit)`
+fn truncate_dates(call: &Call) -> Result<ArrayRef> {
+    let dates = call.args[0].as_primitive::<Date32Type>();
+    let units = call.args[1].as_string::<i32>();
+    let first = (0..call.rows).map(|row| {
+        if call.any_null(row) {
+            return None;
+        }
+        let date = dates.value_as_date(row)?;
+        first_day(&units.value(row).to_ascii_uppercase(), date).map(Date32Type::from_naive_date)
+    });
+    Ok(Arc::new(first.collect::<Date32Array>()))
+}
+
+/// `date_trunc(unit, timestamp)`, in the time zone of the session.
+fn truncate(call: &Call) -> Result<ArrayRef> {
+    let units = call.args[0].as_string::<i32>();
+    let times = call.args[1].as_primitive::<TimestampMicrosecondType>();
+    let zone = Zone::parse(call.zone)?;
+    let start = |row: usize| -> Result<Option<i64>> {
+        if call.any_null(row) {
+            return Ok(None);
+        }
+        let unit = units.value(row).to_ascii_uppercase();
+        let micros = times.value(row);
+        if let Some(size) = size_of(&unit) {
+            let offset = zone.offset_at(utc(micros)?) * MICROS;
+            return Ok(Some(micros - (micros + offset).rem_euclid(size)));
+        }
+        let date = zone.at(utc(micros)?).local.date();
+        let date = match unit.as_str() {
+            "DAY" | "DD" => Some(date),
+            unit => first_day(unit, date),
+        };
+        let start = date.map(|date| zone.at_local(date.and_time(NaiveTime::MIN)).utc());
+        Ok(start.map(|start| start.and_utc().timestamp_micros()))
+    };
+    let starts = (0..call.rows).map(start);
+    let starts = starts.collect::<Result<TimestampMicrosecondArray>>()?;
+    Ok(Arc::new(starts.with_timezone_opt(times.timezone())))
+}
+
+/// `time_trunc(unit, time)`
+fn truncate_times(call: &Call) -> Result<ArrayRef> {
+    let units = call.args[0].as_string::<i32>();
+    let Some(times) = call.args[1].as_primitive_opt::<Time64MicrosecondType>() else {
+        return not_impl_err!("time_trunc of {}", call.args[1].data_type());
+    };
+    let starts = (0..call.rows).map(|row| {
+        if call.any_null(row) {
+            return Ok(None);
+        }
+        let unit = units.value(row);
+        match size_of(&unit.to_ascii_uppercase()) {
+            Some(size) => Ok(Some(times.value(row) / size * size)),
+            None => exec_err!(
+                "[INVALID_PARAMETER_VALUE.TIME_UNIT] The value of parameter(s) `unit` in \
+                 `time_trunc` is invalid: expects one of the units 'HOUR', 'MINUTE', 'SECOND', \
+                 'MILLISECOND', 'MICROSECOND', but got '{unit}'. SQLSTATE: 22023"
+            ),
+        }
+    });
+    let starts = starts.collect::<Result<Time64MicrosecondArray>>()?;
+    Ok(Arc::new(starts))
+}
+
+/// The microseconds in a unit that all days have the same number of.
+fn size_of(unit: &str) -> Option<i64> {
+    Some(match unit {
+        "MICROSECOND" => 1,
+        "MILLISECOND" => 1_000,
+        "SECOND" => MICROS,
+        "MINUTE" => 60 * MICROS,
+        "HOUR" => 3_600 * MICROS,
+        _ => return None,
+    })
+}
+
+/// The whole units of `size` microseconds from 1970 to a timestamp.
+fn since_epoch(call: &Call, size: i64) -> Result<ArrayRef> {
+    let times = cast(&call.args[0], &local())?;
+    let times = times.as_primitive::<TimestampMicrosecondType>();
+    let units = times.unary::<_, Int64Type>(|micros| micros.div_euclid(size));
+    Ok(Arc::new(units))
 }

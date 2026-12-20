@@ -13,7 +13,7 @@ use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::compute::{concat, take};
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
 use datafusion::common::{plan_err, DFSchema, Result, ScalarValue};
-use datafusion::functions_nested::expr_fn::{array_concat, array_has, map_keys};
+use datafusion::functions_nested::expr_fn::{array_concat, map_keys};
 use datafusion::logical_expr::binary::comparison_coercion;
 use datafusion::logical_expr::planner::PlannerResult;
 use datafusion::logical_expr::{
@@ -180,7 +180,9 @@ pub fn map_contains_key(map: Expr, key: Expr, schema: &DFSchema) -> Result<Expr>
     };
     let list = DataType::List(Arc::new(Field::new_list_field(common.clone(), true)));
     let keys = cast_to(map_keys(map), &list, schema)?;
-    Ok(array_has(keys, cast_to(key, &common, schema)?))
+    let key = cast_to(key, &common, schema)?;
+    // An executor has this function, and not the one of DataFusion that it replaces.
+    Ok(datafusion_spark::function::array::spark_array_contains().call(vec![keys, key]))
 }
 
 /// `concat` of arrays, which is NULL if one of them is. Gives back the arguments if none is an array.

@@ -2,15 +2,19 @@
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
-//! Spark's common type for a `DECIMAL` mixed with a `FLOAT` or `DOUBLE`.
+//! Spark's common type for a `DECIMAL` mixed with a `FLOAT` or `DOUBLE`, and for
+//! a `DATE` mixed with a timestamp.
 //!
-//! Spark widens both to `DOUBLE`. DataFusion's coercion picks a `DECIMAL`
+//! Spark widens the first two to `DOUBLE`. DataFusion's coercion picks a `DECIMAL`
 //! instead (`Decimal128(30, 15)` for a `DOUBLE`), which turns NaN, infinity
 //! and large doubles into errors and rounds small ones, so that
 //! `CAST(1e-20 AS DOUBLE) > 0.0` is false. Since Spark types `1.5` as a
 //! `DECIMAL`, this comes up whenever a decimal literal meets a double. The
 //! planner applies Spark's rule by casting the `DECIMAL` operands to
 //! `DOUBLE` before DataFusion's coercion runs. See apache/datafusion#27185.
+//!
+//! Spark widens a `DATE` to the timestamp. DataFusion's coercion picks a
+//! timestamp in nanoseconds without a time zone for both.
 
 use std::sync::Arc;
 
@@ -19,20 +23,31 @@ use datafusion_common::{DFSchema, Result};
 use datafusion_expr::expr::Alias;
 use datafusion_expr::{Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, cast};
 
-/// The operand types, unwrapped from dictionaries, if they need Spark's
-/// decimal and float widening: all are numeric or null, and there is at
-/// least one `DECIMAL` and one `FLOAT` or `DOUBLE`.
-fn needs_widening<'a>(types: impl IntoIterator<Item = &'a DataType>) -> bool {
-    let (mut decimal, mut float) = (false, false);
-    for t in types {
-        let t = value_type(t);
-        if !t.is_numeric() && *t != DataType::Null {
-            return false;
-        }
-        decimal |= t.is_decimal();
-        float |= t.is_floating();
+/// The type that Spark widens operands of `types` to, if DataFusion's coercion
+/// picks another: `DOUBLE` for a `DECIMAL` with a `FLOAT` or `DOUBLE`, and the
+/// type of the timestamp for one with a `DATE`.
+fn wider_type<'a>(types: impl IntoIterator<Item = &'a DataType>) -> Option<DataType> {
+    let types: Vec<_> = types.into_iter().map(value_type).collect();
+    let given = || types.iter().filter(|t| ***t != DataType::Null);
+    if given().all(|t| t.is_numeric()) {
+        let mixed = given().any(|t| t.is_decimal()) && given().any(|t| t.is_floating());
+        return mixed.then_some(DataType::Float64);
     }
-    decimal && float
+    let is_timestamp = |t: &DataType| matches!(t, DataType::Timestamp(..));
+    if !given().all(|t| is_timestamp(t) || **t == DataType::Date32) {
+        return None;
+    }
+    // With a time zone, if one has it.
+    let zoned = given().find(|t| matches!(t, DataType::Timestamp(_, Some(_))));
+    let wider = zoned.or_else(|| given().find(|t| is_timestamp(t)))?;
+    given().any(|t| t != wider).then(|| (*wider).clone())
+}
+
+/// Whether an operand of type `t` needs a cast to the `wider` type that
+/// [`wider_type`] gave. A `FLOAT` is left for DataFusion's coercion.
+fn is_narrower(t: &DataType, wider: &DataType) -> bool {
+    let t = value_type(t);
+    t.is_decimal() || (!t.is_numeric() && *t != DataType::Null && t != wider)
 }
 
 fn value_type(t: &DataType) -> &DataType {
@@ -43,10 +58,9 @@ fn value_type(t: &DataType) -> &DataType {
     }
 }
 
-/// Casts the `DECIMAL` expressions among `exprs` to `DOUBLE` if `exprs` mix
-/// `DECIMAL` with `FLOAT` or `DOUBLE`. Expressions whose type cannot be
-/// computed yet are left for DataFusion's coercion.
-pub(crate) fn widen_decimal_float(exprs: Vec<Expr>, schema: &DFSchema) -> Vec<Expr> {
+/// Casts those of `exprs` that are not of the [`wider_type`] to it. Expressions
+/// whose type cannot be computed yet are left for DataFusion's coercion.
+pub fn widen_operands(exprs: Vec<Expr>, schema: &DFSchema) -> Vec<Expr> {
     let Ok(types) = exprs
         .iter()
         .map(|e| e.get_type(schema))
@@ -54,15 +68,15 @@ pub(crate) fn widen_decimal_float(exprs: Vec<Expr>, schema: &DFSchema) -> Vec<Ex
     else {
         return exprs;
     };
-    if !needs_widening(&types) {
+    let Some(wider) = wider_type(&types) else {
         return widen_array_items(exprs, &types);
-    }
+    };
     exprs
         .into_iter()
         .zip(&types)
         .map(|(expr, t)| {
-            if value_type(t).is_decimal() {
-                cast(expr, DataType::Float64)
+            if is_narrower(t, &wider) {
+                cast(expr, wider.clone())
             } else {
                 expr
             }
@@ -70,8 +84,7 @@ pub(crate) fn widen_decimal_float(exprs: Vec<Expr>, schema: &DFSchema) -> Vec<Ex
         .collect()
 }
 
-/// The same for arrays: casts `ARRAY<DECIMAL>` to `ARRAY<DOUBLE>` if `exprs`
-/// are all arrays and mix the item types.
+/// The same for the items of arrays, if `exprs` are all arrays.
 fn widen_array_items(exprs: Vec<Expr>, types: &[DataType]) -> Vec<Expr> {
     let mut items = vec![];
     for t in types {
@@ -81,15 +94,15 @@ fn widen_array_items(exprs: Vec<Expr>, types: &[DataType]) -> Vec<Expr> {
             _ => return exprs,
         }
     }
-    if !needs_widening(items) {
+    let Some(wider) = wider_type(items) else {
         return exprs;
-    }
+    };
     exprs
         .into_iter()
         .zip(types)
         .map(|(expr, t)| match t {
-            DataType::List(item) if value_type(item.data_type()).is_decimal() => {
-                let item = item.as_ref().clone().with_data_type(DataType::Float64);
+            DataType::List(item) if is_narrower(item.data_type(), &wider) => {
+                let item = item.as_ref().clone().with_data_type(wider.clone());
                 cast(expr, DataType::List(Arc::new(item)))
             }
             _ => expr,
@@ -97,9 +110,9 @@ fn widen_array_items(exprs: Vec<Expr>, types: &[DataType]) -> Vec<Expr> {
         .collect()
 }
 
-/// Applies [`widen_decimal_float`] to `exprs[from..]`, leaving the leading
+/// Applies [`widen_operands`] to `exprs[from..]`, leaving the leading
 /// arguments, such as the condition of `if`, as they are.
-pub(crate) fn widen_decimal_float_from(
+pub fn widen_operands_from(
     mut exprs: Vec<Expr>,
     from: usize,
     schema: &DFSchema,
@@ -108,13 +121,13 @@ pub(crate) fn widen_decimal_float_from(
         return exprs;
     }
     let tail = exprs.split_off(from);
-    exprs.extend(widen_decimal_float(tail, schema));
+    exprs.extend(widen_operands(tail, schema));
     exprs
 }
 
 /// The argument position from which a function's arguments share Spark's
 /// common type, for the functions that widen their arguments to one type.
-pub(crate) fn common_type_arguments(function: &str) -> Option<usize> {
+pub fn common_type_arguments(function: &str) -> Option<usize> {
     match function {
         "coalesce" | "nvl" | "ifnull" | "nullif" | "greatest" | "least" | "array" => {
             Some(0)
@@ -133,7 +146,7 @@ pub(crate) fn widen_values(
     let width = rows.first().map_or(0, Vec::len);
     for column in 0..width {
         let cells: Vec<Expr> = rows.iter().map(|row| row[column].clone()).collect();
-        let widened = widen_decimal_float(cells, schema);
+        let widened = widen_operands(cells, schema);
         for (row, cell) in rows.iter_mut().zip(widened) {
             row[column] = cell;
         }
@@ -141,9 +154,9 @@ pub(crate) fn widen_values(
     rows
 }
 
-/// Casts the columns of `left` and `right` that pair a `DECIMAL` with a
-/// `FLOAT` or `DOUBLE` to `DOUBLE`, before a set operation combines them.
-pub(crate) fn widen_set_operation_inputs(
+/// Casts the columns of `left` and `right` to their [`wider_type`], before a set
+/// operation combines them.
+pub fn widen_set_operation_inputs(
     left: LogicalPlan,
     right: LogicalPlan,
 ) -> Result<(LogicalPlan, LogicalPlan)> {
@@ -153,12 +166,12 @@ pub(crate) fn widen_set_operation_inputs(
         // DataFusion reports the mismatch.
         return Ok((left, right));
     }
-    let widen: Vec<bool> = left_fields
+    let widen: Vec<Option<DataType>> = left_fields
         .iter()
         .zip(right_fields.iter())
-        .map(|(l, r)| needs_widening([l.data_type(), r.data_type()]))
+        .map(|(l, r)| wider_type([l.data_type(), r.data_type()]))
         .collect();
-    if !widen.contains(&true) {
+    if widen.iter().all(Option::is_none) {
         return Ok((left, right));
     }
     Ok((cast_columns(left, &widen)?, cast_columns(right, &widen)?))
@@ -174,27 +187,31 @@ pub(crate) fn widen_in_subquery(
     let Ok(expr_type) = expr.get_type(schema) else {
         return Ok((expr, subquery));
     };
-    if !needs_widening([&expr_type, subquery.schema().field(0).data_type()]) {
+    let types = [&expr_type, subquery.schema().field(0).data_type()];
+    let Some(wider) = wider_type(types) else {
         return Ok((expr, subquery));
-    }
-    let expr = if value_type(&expr_type).is_decimal() {
-        cast(expr, DataType::Float64)
+    };
+    let expr = if is_narrower(&expr_type, &wider) {
+        cast(expr, wider.clone())
     } else {
         expr
     };
-    let subquery = cast_columns(Arc::unwrap_or_clone(subquery), &[true])?;
+    let subquery = cast_columns(Arc::unwrap_or_clone(subquery), &[Some(wider)])?;
     Ok((expr, Arc::new(subquery)))
 }
 
-/// Projects `plan` with the `DECIMAL` columns marked in `widen` cast to
-/// `DOUBLE`, keeping their names.
-fn cast_columns(plan: LogicalPlan, widen: &[bool]) -> Result<LogicalPlan> {
+/// Projects `plan` with its columns cast to the types in `widen`, keeping their
+/// names.
+fn cast_columns(plan: LogicalPlan, widen: &[Option<DataType>]) -> Result<LogicalPlan> {
     let schema = Arc::clone(plan.schema());
+    let target = |t: &DataType, wider: &Option<DataType>| {
+        wider.clone().filter(|wider| is_narrower(t, wider))
+    };
     if !schema
         .fields()
         .iter()
         .zip(widen)
-        .any(|(f, w)| *w && value_type(f.data_type()).is_decimal())
+        .any(|(f, w)| target(f.data_type(), w).is_some())
     {
         return Ok(plan);
     }
@@ -203,9 +220,9 @@ fn cast_columns(plan: LogicalPlan, widen: &[bool]) -> Result<LogicalPlan> {
         .zip(widen)
         .map(|((qualifier, field), w)| {
             let column = Expr::Column((qualifier, field).into());
-            if *w && value_type(field.data_type()).is_decimal() {
+            if let Some(wider) = target(field.data_type(), w) {
                 Expr::Alias(Alias::new(
-                    cast(column, DataType::Float64),
+                    cast(column, wider),
                     qualifier.cloned(),
                     field.name(),
                 ))
@@ -226,16 +243,35 @@ mod tests {
     fn widens_only_decimal_mixed_with_float() {
         let schema = DFSchema::empty();
         let decimal = lit(datafusion_common::ScalarValue::Decimal128(Some(15), 2, 1));
-        let widened = widen_decimal_float(vec![lit(1.0f64), decimal.clone()], &schema);
+        let widened = widen_operands(vec![lit(1.0f64), decimal.clone()], &schema);
         assert_eq!(widened[1].get_type(&schema).unwrap(), DataType::Float64);
 
         // DECIMAL with an integer keeps DataFusion's coercion.
-        let kept = widen_decimal_float(vec![lit(1i32), decimal.clone()], &schema);
+        let kept = widen_operands(vec![lit(1i32), decimal.clone()], &schema);
         assert_eq!(kept[1], decimal);
 
         // Non-numeric operands are left alone.
-        let kept =
-            widen_decimal_float(vec![lit("a"), lit(1.0f64), decimal.clone()], &schema);
+        let kept = widen_operands(vec![lit("a"), lit(1.0f64), decimal.clone()], &schema);
         assert_eq!(kept[2], decimal);
+    }
+
+    #[test]
+    fn widens_dates_to_the_type_of_the_timestamp() {
+        use arrow::datatypes::TimeUnit::Microsecond;
+        let schema = DFSchema::empty();
+        let date = lit(datafusion_common::ScalarValue::Date32(Some(1)));
+        let local = DataType::Timestamp(Microsecond, None);
+        let zoned = DataType::Timestamp(Microsecond, Some("UTC".into()));
+        let of = |t: &DataType| cast(lit("2024-01-01"), t.clone());
+        for (operands, wider) in [
+            (vec![date.clone(), of(&local)], &local),
+            (vec![date.clone(), of(&local), of(&zoned)], &zoned),
+        ] {
+            for widened in widen_operands(operands, &schema) {
+                assert_eq!(widened.get_type(&schema).unwrap(), *wider);
+            }
+        }
+        let same = vec![date.clone(), date.clone()];
+        assert_eq!(widen_operands(same.clone(), &schema), same);
     }
 }

@@ -31,8 +31,7 @@ use datafusion_expr::{
 };
 
 use super::coercion::{
-    common_type_arguments, widen_decimal_float, widen_decimal_float_from,
-    widen_in_subquery,
+    common_type_arguments, widen_in_subquery, widen_operands, widen_operands_from,
 };
 use super::using::{QualifiedField, is_internal, visible_fields};
 use super::utils::{Lookup, column_expr, lookup_column};
@@ -196,7 +195,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     self.plan_expr_inner(low, schema, ctx)?,
                     self.plan_expr_inner(high, schema, ctx)?,
                 ];
-                let [expr, low, high]: [Expr; 3] = widen_decimal_float(operands, schema)
+                let [expr, low, high]: [Expr; 3] = widen_operands(operands, schema)
                     .try_into()
                     .expect("three operands");
                 Ok(Expr::Between(Between::new(
@@ -700,7 +699,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         if left.get_type(schema).is_err() || right.get_type(schema).is_err() {
             return Ok(PlannerResult::Original((left, right)));
         }
-        let [left, right]: [Expr; 2] = widen_decimal_float(vec![left, right], schema)
+        let [left, right]: [Expr; 2] = widen_operands(vec![left, right], schema)
             .try_into()
             .expect("two operands");
         let (left, right) = match op {
@@ -764,7 +763,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         for e in list {
             operands.push(self.plan_expr_inner(e, schema, ctx)?);
         }
-        let mut operands = widen_decimal_float(operands, schema);
+        let mut operands = widen_operands(operands, schema);
         let list = operands.split_off(1);
         let expr = operands.pop().expect("the tested value");
         Ok(Expr::InList(InList::new(Box::new(expr), list, negated)))
@@ -1340,7 +1339,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 arg_names,
             )?;
             let args = match common_type_arguments(&name) {
-                Some(from) => widen_decimal_float_from(args, from, schema),
+                Some(from) => widen_operands_from(args, from, schema),
                 None => args,
             };
             let mut raw = RawScalarExpr { func, args };
@@ -1863,7 +1862,7 @@ fn widen_case(
         Some(operand) => {
             let mut values = vec![*operand];
             values.extend(whens);
-            let mut values = widen_decimal_float(values, schema);
+            let mut values = widen_operands(values, schema);
             let whens = values.split_off(1);
             (values.pop().map(Box::new), whens)
         }
@@ -1872,7 +1871,7 @@ fn widen_case(
     let has_else = else_result.is_some();
     let mut results = thens;
     results.extend(else_result.map(|e| *e));
-    let mut results = widen_decimal_float(results, schema);
+    let mut results = widen_operands(results, schema);
     let else_result = if has_else {
         results.pop().map(Box::new)
     } else {
@@ -1913,7 +1912,7 @@ pub(crate) fn widened_binary(
     right: Expr,
     schema: &DFSchema,
 ) -> Expr {
-    let [left, right]: [Expr; 2] = widen_decimal_float(vec![left, right], schema)
+    let [left, right]: [Expr; 2] = widen_operands(vec![left, right], schema)
         .try_into()
         .expect("two operands");
     binary(left, op, right)

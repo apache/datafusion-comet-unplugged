@@ -42,6 +42,9 @@ use super::select::Item;
 use super::types::{arrow_type, parse_type_string};
 use crate::expand::Expander;
 use crate::sql::{plan_expr, plan_sql};
+use datafusion_spark_sql::planner::coercion::{
+    common_type_arguments, widen_operands, widen_operands_from, widen_set_operation_inputs,
+};
 use datafusion_spark_sql::planner::{dates_with_hours, PlannerExtension};
 
 pub struct Planner {
@@ -227,6 +230,10 @@ impl Planner {
                     .await?;
                 let is_all = s.is_all.unwrap_or(false);
                 use proto::set_operation::SetOpType;
+                let (left, right) = match s.by_name() {
+                    true => (left, right),
+                    false => widen_set_operation_inputs(left, right)?,
+                };
                 match SetOpType::try_from(s.set_op_type).unwrap_or(SetOpType::Unspecified) {
                     SetOpType::Union => {
                         let b = LogicalPlanBuilder::from(left);
@@ -949,16 +956,23 @@ impl Planner {
                 if args.is_empty() {
                     return plan_err("in takes at least one argument");
                 }
+                let mut args = widen_operands(args, schema);
                 let value = args.remove(0);
                 return Ok(value.in_list(args, false));
             }
             "when" => {
-                let otherwise = (args.len() % 2 == 1).then(|| Box::new(args.pop().unwrap()));
-                let mut pairs = vec![];
-                let mut it = args.into_iter();
-                while let (Some(c), Some(v)) = (it.next(), it.next()) {
-                    pairs.push((Box::new(c), Box::new(v)));
+                let has_otherwise = args.len() % 2 == 1;
+                let (mut conditions, mut values) = (vec![], vec![]);
+                let last = args.len().saturating_sub(1);
+                for (i, arg) in args.into_iter().enumerate() {
+                    match i % 2 == 0 && !(has_otherwise && i == last) {
+                        true => conditions.push(Box::new(arg)),
+                        false => values.push(arg),
+                    }
                 }
+                let mut values = widen_operands(values, schema).into_iter().map(Box::new);
+                let pairs = conditions.into_iter().zip(values.by_ref()).collect();
+                let otherwise = values.next();
                 return Ok(Expr::Case(Case::new(None, pairs, otherwise)));
             }
             "like" | "ilike" if args.len() == 2 => {
@@ -979,6 +993,10 @@ impl Planner {
             return self.aggregate_call(&lower, args, distinct, None);
         }
         if self.state.scalar_functions().contains_key(&lower) {
+            let args = match common_type_arguments(&lower) {
+                Some(from) => widen_operands_from(args, from, schema),
+                None => args,
+            };
             return self.function_call(&lower, args);
         }
         not_impl(format!("function {name}"))
@@ -1045,6 +1063,9 @@ impl Planner {
         right: Expr,
         schema: &DFSchema,
     ) -> Result<Expr> {
+        let [left, right]: [Expr; 2] = widen_operands(vec![left, right], schema)
+            .try_into()
+            .expect("two operands");
         let (left, right) = match op {
             Operator::Plus | Operator::Minus => {
                 let zone = &self.state.config_options().execution.time_zone;

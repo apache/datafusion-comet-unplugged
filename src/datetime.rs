@@ -306,6 +306,15 @@ impl<'a> Zone<'a> {
         }
     }
 
+    /// The seconds that local time is ahead of UTC at an instant.
+    pub fn offset_at(&self, utc: NaiveDateTime) -> i64 {
+        let offset = match &self.kind {
+            ZoneKind::Named(tz) => tz.offset_from_utc_datetime(&utc).fix(),
+            ZoneKind::Offset(offset) => *offset,
+        };
+        offset.local_minus_utc().into()
+    }
+
     /// `local` in this zone. A time that the clocks skip moves forward, and of one that they
     /// repeat it is the first, as in Java.
     pub fn at_local(&self, local: NaiveDateTime) -> LocalTime<'_> {

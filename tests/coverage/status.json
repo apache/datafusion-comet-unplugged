@@ -485,7 +485,7 @@
    2
   ],
   "expressions/array/inline.sql": [
-   16,
+   17,
    17
   ],
   "expressions/array/list_extract_nested.sql": [
@@ -853,7 +853,7 @@
    4
   ],
   "expressions/datetime/date_add_unit_alias.sql": [
-   1,
+   3,
    3
   ],
   "expressions/datetime/date_diff.sql": [
@@ -1069,15 +1069,15 @@
    9
   ],
   "expressions/datetime/routing_temporal_disabled.sql": [
-   8,
+   12,
    12
   ],
   "expressions/datetime/routing_temporal_enabled.sql": [
-   8,
+   12,
    12
   ],
   "expressions/datetime/routing_temporal_opt_in.sql": [
-   8,
+   12,
    12
   ],
   "expressions/datetime/routing_timezone_disabled.sql": [
@@ -1101,7 +1101,7 @@
    5
   ],
   "expressions/datetime/session_timezone_ids.sql": [
-   2,
+   5,
    5
   ],
   "expressions/datetime/session_timezone_ids_unsupported.sql": [
@@ -1157,11 +1157,11 @@
    10
   ],
   "expressions/datetime/timestampadd.sql": [
-   7,
+   10,
    10
   ],
   "expressions/datetime/timestampdiff.sql": [
-   4,
+   7,
    7
   ],
   "expressions/datetime/to_date_time_parser_policy.sql": [
@@ -1233,31 +1233,31 @@
    4
   ],
   "expressions/datetime/trunc_date.sql": [
-   1,
+   10,
    10
   ],
   "expressions/datetime/trunc_date_enabled.sql": [
-   0,
+   3,
    3
   ],
   "expressions/datetime/trunc_timestamp.sql": [
-   8,
+   17,
    17
   ],
   "expressions/datetime/trunc_timestamp_dst.sql": [
-   0,
+   6,
    6
   ],
   "expressions/datetime/trunc_timestamp_dst_ambiguous.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/trunc_timestamp_dst_format_column.sql": [
-   0,
+   3,
    3
   ],
   "expressions/datetime/trunc_timestamp_enabled.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/trunc_timestamp_label.sql": [
@@ -1841,7 +1841,7 @@
    3
   ],
   "expressions/misc/codegen_dispatch_disabled_fallback.sql": [
-   2,
+   3,
    3
   ],
   "expressions/misc/codegen_dispatch_null_map_key.sql": [
@@ -2405,7 +2405,7 @@
    56
   ],
   "float_semantics/expressions.sql": [
-   42,
+   44,
    60
   ],
   "float_semantics/keys.sql": [
@@ -2839,7 +2839,7 @@
   "date_from_unix_date": "same",
   "date_part": "partly",
   "date_sub": "same",
-  "date_trunc": "type",
+  "date_trunc": "same",
   "dateadd": "same",
   "datediff": "same",
   "datepart": "partly",

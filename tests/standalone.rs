@@ -4,7 +4,16 @@
 
 //! Spark SQL on Ballista, with the scheduler and an executor in this process.
 
+use std::sync::Arc;
+
+use comet_unplugged::sql::plan_sql;
+use comet_unplugged::{spark_session_config, spark_session_state};
+use datafusion::arrow::array::ArrayRef;
+use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::arrow::util::pretty::pretty_format_batches;
+use datafusion::parquet::data_type::{Int96, Int96Type};
+use datafusion::parquet::file::writer::SerializedFileWriter;
+use datafusion::parquet::schema::parser::parse_message_type;
 use datafusion::prelude::SessionContext;
 
 #[tokio::test]
@@ -338,4 +347,103 @@ async fn executors_run_lambda_functions() {
         ]
         .join("\n")
     );
+}
+
+/// Writes a `timestamp` as Spark does by default: an INT96 in UTC.
+fn write_int96(path: &std::path::Path, times: &[&str]) {
+    let schema = parse_message_type("message spark_schema { optional int96 ts; }").unwrap();
+    let file = std::fs::File::create(path).unwrap();
+    let mut writer = SerializedFileWriter::new(file, Arc::new(schema), Default::default()).unwrap();
+    let mut group = writer.next_row_group().unwrap();
+    let mut column = group.next_column().unwrap().unwrap();
+    let values: Vec<Int96> = times
+        .iter()
+        .map(|time| {
+            let time: chrono::NaiveDateTime = time.parse().unwrap();
+            let micros = time.and_utc().timestamp_micros();
+            let nanos = micros.rem_euclid(86_400_000_000) as u64 * 1_000;
+            // The Julian day of 1970-01-01.
+            let day = (micros.div_euclid(86_400_000_000) + 2_440_588) as u32;
+            let mut value = Int96::new();
+            value.set_data(nanos as u32, (nanos >> 32) as u32, day);
+            value
+        })
+        .collect();
+    let levels = vec![1; values.len()];
+    column
+        .typed::<Int96Type>()
+        .write_batch(&values, Some(&levels), None)
+        .unwrap();
+    column.close().unwrap();
+    group.close().unwrap();
+    writer.close().unwrap();
+}
+
+#[tokio::test]
+async fn functions_use_the_session_time_zone_for_columns_of_files() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    write_int96(&path, &["2024-03-09T18:30:45", "2024-06-30T23:30:00"]);
+    let mut config = spark_session_config();
+    let zone = ("datafusion.execution.time_zone", "Asia/Tokyo");
+    config.options_mut().set(zone.0, zone.1).unwrap();
+    let local = spark_session_state(config.clone()).unwrap();
+    for ctx in [
+        SessionContext::new_with_state(local),
+        comet_unplugged::standalone_with_config(config)
+            .await
+            .unwrap(),
+    ] {
+        let run = async |sql: &str| {
+            let plan = plan_sql(&ctx.state(), sql).await.unwrap();
+            let df = ctx.execute_logical_plan(plan).await.unwrap();
+            let batches = df.collect().await.unwrap();
+            let mut rows = vec![];
+            for batch in &batches {
+                for row in 0..batch.num_rows() {
+                    let value = |c: &ArrayRef| array_value_to_string(c, row).unwrap();
+                    rows.push(
+                        batch
+                            .columns()
+                            .iter()
+                            .map(value)
+                            .collect::<Vec<_>>()
+                            .join("|"),
+                    );
+                }
+            }
+            rows.join(", ")
+        };
+        let path = path.to_str().unwrap();
+        run(&format!("CREATE TABLE t USING parquet LOCATION '{path}'")).await;
+        // Spark's answers.
+        for (expr, expected) in [
+            ("typeof(ts)", "timestamp, timestamp"),
+            ("hour(ts)", "3, 8"),
+            ("CAST(ts AS DATE)", "2024-03-10, 2024-07-01"),
+            (
+                "CAST(ts AS STRING)",
+                "2024-03-10 03:30:45, 2024-07-01 08:30:00",
+            ),
+            (
+                "CAST(date_trunc('DAY', ts) AS STRING)",
+                "2024-03-10 00:00:00, 2024-07-01 00:00:00",
+            ),
+            (
+                "CAST(ts + INTERVAL 1 MONTH AS STRING)",
+                "2024-04-10 03:30:45, 2024-08-01 08:30:00",
+            ),
+            ("ts >= DATE'2024-07-01'", "false, true"),
+            (
+                "CAST(greatest(ts, DATE'2024-06-01') AS STRING)",
+                "2024-06-01 00:00:00, 2024-07-01 08:30:00",
+            ),
+            ("transform(array(ts), t -> hour(t))", "[3], [8]"),
+        ] {
+            let rows = run(&format!("SELECT {expr} FROM t ORDER BY ts")).await;
+            assert_eq!(rows, expected, "{expr}");
+        }
+        let rows = run("SELECT hour(ts) FROM t WHERE CAST(ts AS DATE) = DATE'2024-07-01'").await;
+        assert_eq!(rows, "8");
+    }
 }
