@@ -89,6 +89,13 @@ pub fn to_status(e: DataFusionError) -> Status {
             ],
             None,
         ),
+        _ if message.contains("[INVALID_CONF_VALUE.") => (
+            &[
+                "org.apache.spark.SparkIllegalArgumentException",
+                "java.lang.IllegalArgumentException",
+            ],
+            None,
+        ),
         // Ballista sends an executor's error to the client as text.
         _ if message.contains("ArrowError(DivideByZero)")
             || message.contains("ArrowError(ArithmeticOverflow(") =>

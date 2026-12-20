@@ -8,14 +8,18 @@ use std::collections::BTreeMap;
 
 use std::sync::Arc;
 
-use datafusion::execution::SessionState;
+use datafusion::arrow::array::timezone::Tz;
+use datafusion::common::config::{ConfigEntry, ConfigField};
+use datafusion::common::{exec_err, plan_err, Result};
+use datafusion::execution::{FunctionRegistry, SessionState};
 use datafusion::prelude::SessionContext;
+use datafusion_spark_sql::ast::Statement;
 
 /// Spark's defaults for the settings Spark Connect clients read.
 const DEFAULTS: &[(&str, &str)] = &[
-    ("spark.sql.session.timeZone", "UTC"),
+    (TIME_ZONE, "UTC"),
     ("spark.sql.sources.default", "parquet"),
-    ("spark.sql.ansi.enabled", "true"),
+    (ANSI, "true"),
     ("spark.sql.timestampType", "TIMESTAMP_LTZ"),
     ("spark.sql.jsonGenerator.ignoreNullFields", "true"),
     // Above this size, clients upload a local relation as an artifact, which this server does
@@ -59,18 +63,31 @@ const DEFAULTS: &[(&str, &str)] = &[
 
 /// Spark settings with a DataFusion setting of the same meaning.
 const DATAFUSION_KEYS: &[(&str, &str)] = &[
-    (
-        "spark.sql.ansi.enabled",
-        "datafusion.execution.enable_ansi_mode",
-    ),
-    (
-        "spark.sql.session.timeZone",
-        "datafusion.execution.time_zone",
-    ),
+    (ANSI, "datafusion.execution.enable_ansi_mode"),
+    (TIME_ZONE, "datafusion.execution.time_zone"),
     (
         "spark.sql.jsonGenerator.ignoreNullFields",
         "comet_json.ignore_null_fields",
     ),
+    (MAP_KEY_DEDUP_POLICY, "spark.map_key_dedup_policy"),
+];
+
+const ANSI: &str = "spark.sql.ansi.enabled";
+const TIME_ZONE: &str = "spark.sql.session.timeZone";
+const MAP_KEY_DEDUP_POLICY: &str = "spark.sql.mapKeyDedupPolicy";
+
+/// Settings that this server has no use for, but Spark checks the values of, with a value of their
+/// type.
+const CHECKED: &[(&str, &str)] = &[
+    ("spark.sql.shuffle.partitions", "200"),
+    ("spark.sql.adaptive.enabled", "true"),
+];
+
+/// Settings that Spark does not let a session change.
+const STATIC: &[&str] = &[
+    "spark.sql.catalogImplementation",
+    "spark.sql.extensions",
+    "spark.sql.warehouse.dir",
 ];
 
 /// The Spark settings of a session that DataFusion has no equivalent of, kept with the session's
@@ -79,6 +96,8 @@ const DATAFUSION_KEYS: &[(&str, &str)] = &[
 pub struct SparkSettings {
     values: BTreeMap<String, String>,
     user: String,
+    /// DataFusion's settings before the client changed any.
+    initial: Option<Arc<Vec<ConfigEntry>>>,
 }
 
 impl SparkSettings {
@@ -118,6 +137,107 @@ impl SparkSettings {
     }
 }
 
+/// The name and value of a setting.
+pub type Setting = (String, String);
+
+/// DataFusion's name for the setting `key`.
+fn datafusion_key(key: &str) -> &str {
+    let found = DATAFUSION_KEYS.iter().find(|(k, _)| *k == key);
+    found.map_or(key, |(_, d)| d)
+}
+
+/// `value` as DataFusion's setting for `key` takes it, or Spark's error if `key` does not have such
+/// values.
+fn checked(key: &str, value: &str) -> Result<String> {
+    let invalid = |class: &str, reason: &str| {
+        exec_err!(
+            "[INVALID_CONF_VALUE.{class}] The value '{value}' in the config \"{key}\" is invalid. \
+             {reason}"
+        )
+    };
+    let trimmed = value.trim();
+    match key {
+        TIME_ZONE => {
+            let zone = zone_name(trimmed);
+            return match zone.parse::<Tz>() {
+                Ok(_) => Ok(zone),
+                Err(_) => invalid("TIME_ZONE", "Cannot resolve the given timezone."),
+            };
+        }
+        MAP_KEY_DEDUP_POLICY => {
+            let policy = trimmed.to_uppercase();
+            return match policy.as_str() {
+                "EXCEPTION" | "LAST_WIN" => Ok(policy),
+                _ => invalid(
+                    "OUT_OF_RANGE_OF_OPTIONS",
+                    "It should be one of 'EXCEPTION, LAST_WIN'.",
+                ),
+            };
+        }
+        _ => {}
+    }
+    let default = DEFAULTS.iter().chain(CHECKED).find(|(k, _)| *k == key);
+    let default = default.map_or("", |(_, v)| v);
+    if default.parse::<bool>().is_ok() {
+        let lower = trimmed.to_lowercase();
+        return match lower.parse::<bool>() {
+            Ok(_) => Ok(lower),
+            Err(_) => invalid("TYPE_MISMATCH", "It should be a/an 'boolean' value."),
+        };
+    }
+    // Spark takes sizes such as `64MB` for the others that have a number.
+    if key == "spark.sql.shuffle.partitions" && trimmed.parse::<i32>().is_err() {
+        return invalid("TYPE_MISMATCH", "It should be a/an 'int' value.");
+    }
+    Ok(value.to_string())
+}
+
+/// A time zone as Arrow names it: an offset such as `GMT+8` or `+8:00` becomes `+08:00`.
+fn zone_name(zone: &str) -> String {
+    if zone == "Z" {
+        return "+00:00".to_string();
+    }
+    let prefix = ["UTC", "GMT", "UT"]
+        .iter()
+        .find_map(|p| zone.strip_prefix(p));
+    let offset = prefix.unwrap_or(zone);
+    let Some(sign) = offset.chars().next().filter(|c| "+-".contains(*c)) else {
+        return zone.to_string();
+    };
+    let (hours, minutes) = offset[1..].split_once(':').unwrap_or((&offset[1..], "00"));
+    format!("{sign}{hours:0>2}:{minutes:0>2}")
+}
+
+/// The name of a setting in `SET` and `RESET`, which can be in backquotes.
+fn key_name(key: &str) -> Result<String> {
+    if let Some(key) = key.strip_prefix('`').and_then(|k| k.strip_suffix('`')) {
+        return Ok(key.to_string());
+    }
+    if key.starts_with('-') || key.contains(char::is_whitespace) {
+        return plan_err!("[INVALID_SET_SYNTAX] SET {key} is not supported. Use SET key = value.");
+    }
+    Ok(key.to_string())
+}
+
+/// A value in `SET`. Spark takes it as it is, but for backquotes. DataFusion's can be in quotes.
+fn value_of(key: &str, value: &str) -> String {
+    let value = value.trim();
+    let quotes: &[char] = match key.split_once('.') {
+        Some(("datafusion" | "ballista", _)) => &['`', '\'', '"'],
+        _ if key == "spark.map_key_dedup_policy" => &['`', '\'', '"'],
+        _ => &['`'],
+    };
+    for quote in quotes {
+        let inner = value
+            .strip_prefix(*quote)
+            .and_then(|v| v.strip_suffix(*quote));
+        if let Some(inner) = inner {
+            return inner.to_string();
+        }
+    }
+    value.to_string()
+}
+
 /// A session's settings, as `spark.conf` reads and writes them: DataFusion's own, and the
 /// session's [`SparkSettings`].
 pub struct SessionConf;
@@ -128,6 +248,7 @@ impl SessionConf {
         let settings = SparkSettings {
             values: BTreeMap::new(),
             user: user.to_string(),
+            initial: None,
         };
         ctx.state_ref()
             .write()
@@ -148,38 +269,131 @@ impl SessionConf {
         })
     }
 
-    pub fn set(ctx: &SessionContext, key: &str, value: &str) -> Result<(), String> {
-        let df_key = DATAFUSION_KEYS
-            .iter()
-            .find(|(k, _)| *k == key)
-            .map(|(_, d)| *d)
-            .unwrap_or(key);
+    /// The session's time zone, as Arrow names it.
+    pub fn time_zone(ctx: &SessionContext) -> String {
+        Self::get(ctx, TIME_ZONE).map_or_else(|| "UTC".to_string(), |zone| zone_name(zone.trim()))
+    }
+
+    /// Sets `key`, or fails if Spark does not take `value` for it.
+    pub fn set(ctx: &SessionContext, key: &str, value: &str) -> Result<()> {
+        let df_key = datafusion_key(key);
+        let df_value = checked(key, value)?;
+        Self::update(ctx, |_| ());
         let result = ctx
             .state_ref()
             .write()
             .config_mut()
             .options_mut()
-            .set(df_key, value);
+            .set(df_key, &df_value);
         // Spark's own settings that DataFusion has no equivalent of are kept in the session's
         // `SparkSettings`, for the client to read back and for planning.
         if let Err(e) = result {
-            if df_key != key || df_key.starts_with("datafusion.") {
-                return Err(e.to_string());
+            if df_key != key || df_key.starts_with("datafusion.") || df_key.starts_with("ballista.")
+            {
+                return Err(e);
             }
         }
-        Self::update(ctx, |values| {
-            values.insert(key.to_string(), value.to_string());
+        Self::update(ctx, |settings| {
+            settings.values.insert(key.to_string(), value.to_string());
         });
+        Self::refresh_functions(ctx)
+    }
+
+    /// Gives `key` the value that it had before the client set it.
+    pub fn unset(ctx: &SessionContext, key: &str) -> Result<()> {
+        let mut initial = None;
+        Self::update(ctx, |settings| {
+            if settings.values.remove(key).is_some() {
+                initial = settings.initial.clone();
+            }
+        });
+        let df_key = datafusion_key(key);
+        let Some(entry) = initial.iter().flat_map(|i| i.iter()).find(|e| {
+            // DataFusion lists its options for Spark functions with its own prefix.
+            e.key == df_key || e.key.strip_prefix("datafusion.") == Some(df_key)
+        }) else {
+            return Ok(());
+        };
+        {
+            let state = ctx.state_ref();
+            let mut state = state.write();
+            let options = state.config_mut().options_mut();
+            match &entry.value {
+                Some(value) => options.set(df_key, value)?,
+                None => ConfigField::reset(options, df_key)?,
+            }
+        }
+        Self::refresh_functions(ctx)
+    }
+
+    /// Gives the functions that keep settings, such as `now`, the current ones. DataFusion's `SET`
+    /// does the same.
+    fn refresh_functions(ctx: &SessionContext) -> Result<()> {
+        let state = ctx.state_ref();
+        let mut state = state.write();
+        let options = state.config().options();
+        let functions = state.scalar_functions().values();
+        let changed = functions.filter_map(|f| f.inner().with_updated_config(options));
+        for function in changed.collect::<Vec<_>>() {
+            state.register_udf(Arc::new(function))?;
+        }
         Ok(())
     }
 
-    pub fn unset(ctx: &SessionContext, key: &str) {
-        Self::update(ctx, |values| {
-            values.remove(key);
-        });
+    /// Runs `SET` or `RESET`, and returns the settings that it shows. `None` for other statements,
+    /// and for the settings of DataFusion's runtime, which only DataFusion can change.
+    pub fn run(ctx: &SessionContext, statement: &Statement) -> Result<Option<Vec<Setting>>> {
+        let shown = match statement {
+            Statement::SetConfig { key: Some(key), .. }
+            | Statement::ResetConfig { key: Some(key) }
+                if key.starts_with("datafusion.runtime.") =>
+            {
+                return Ok(None)
+            }
+            Statement::SetConfig { key: None, .. } => {
+                let settings = SparkSettings::of(&ctx.state()).unwrap_or_default();
+                settings.values.clone().into_iter().collect()
+            }
+            Statement::SetConfig {
+                key: Some(key),
+                value,
+            } => {
+                let key = key_name(key)?;
+                let value = match value {
+                    Some(value) => {
+                        let value = value_of(&key, value);
+                        if STATIC.contains(&key.as_str()) {
+                            return plan_err!(
+                                "[CANNOT_MODIFY_STATIC_CONFIG] Cannot modify the value of the \
+                                 static Spark config: \"{key}\"."
+                            );
+                        }
+                        Self::set(ctx, &key, &value)?;
+                        value
+                    }
+                    None => Self::get(ctx, &key).unwrap_or_else(|| "<undefined>".to_string()),
+                };
+                vec![(key, value)]
+            }
+            Statement::ResetConfig { key } => {
+                let keys = match key {
+                    Some(key) => vec![key_name(key)?],
+                    None => {
+                        let settings = SparkSettings::of(&ctx.state()).unwrap_or_default();
+                        settings.values.keys().cloned().collect()
+                    }
+                };
+                for key in keys {
+                    Self::unset(ctx, &key)?;
+                }
+                vec![]
+            }
+            _ => return Ok(None),
+        };
+        Ok(Some(shown))
     }
 
-    fn update(ctx: &SessionContext, change: impl FnOnce(&mut BTreeMap<String, String>)) {
+    fn update(ctx: &SessionContext, change: impl FnOnce(&mut SparkSettings)) {
         let state = ctx.state_ref();
         let mut state = state.write();
         let config = state.config_mut();
@@ -187,7 +401,10 @@ impl SessionConf {
             .get_extension::<SparkSettings>()
             .map(|s| s.as_ref().clone())
             .unwrap_or_default();
-        change(&mut settings.values);
+        settings
+            .initial
+            .get_or_insert_with(|| Arc::new(config.options().entries()));
+        change(&mut settings);
         config.set_extension(Arc::new(settings));
     }
 

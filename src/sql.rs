@@ -17,6 +17,7 @@ use datafusion::execution::SessionState;
 use datafusion::logical_expr::{Expr, LogicalPlan};
 use datafusion::sql::parser::Statement as DFStatement;
 use datafusion::sql::sqlparser::ast::Statement;
+use datafusion_spark_sql::ast::Statement as SparkStatement;
 use datafusion_spark_sql::lexer::tokenize;
 use datafusion_spark_sql::session::SparkSql;
 
@@ -48,6 +49,17 @@ pub async fn plan_sql(state: &SessionState, sql: &str) -> Result<LogicalPlan> {
         Ok(statement) if !has_query(&statement) => state.statement_to_plan(statement).await,
         _ => Err(error),
     }
+}
+
+/// The one statement in `sql`, if it is `SET` or `RESET` in the dialect of Spark.
+pub fn setting(state: &SessionState, sql: &str) -> Option<SparkStatement> {
+    if state.config_options().sql_parser.dialect != Dialect::Spark {
+        return None;
+    }
+    let mut statements = spark_sql().parse(sql).ok()?;
+    let statement = statements.pop().filter(|_| statements.is_empty())?;
+    use SparkStatement::{ResetConfig, SetConfig};
+    matches!(statement, SetConfig { .. } | ResetConfig { .. }).then_some(statement)
 }
 
 /// Plans the one expression in `sql`, which may have an alias.
