@@ -1145,6 +1145,104 @@ concat('x', make_interval(0,1)) => x1 months
 make_interval(0,1) || '' => 1 months
 to_csv(named_struct('a', make_interval(0,1))) => 1 months
 from_csv('1', 'a INT', CAST(NULL AS MAP<STRING,STRING>)) => ERROR
+
+# Arguments after a NULL, which Spark does not evaluate
+array_append(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_prepend(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_insert(CAST(a AS ARRAY<INT>), 1, CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_insert(array(1), CAST(a AS INT), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_except(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_intersect(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_union(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+arrays_overlap(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+arrays_zip(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => ERROR
+array_contains(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_position(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_remove(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_repeat(CAST(a AS INT), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => ERROR
+array_join(CAST(a AS ARRAY<STRING>), CAST(CAST(s AS INT) AS STRING)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+slice(CAST(a AS ARRAY<INT>), CAST(s AS INT), 1) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+slice(array(1), CAST(a AS INT), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+element_at(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+try_element_at(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+get(CAST(a AS ARRAY<INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+CAST(a AS ARRAY<INT>)[CAST(s AS INT)] FROM VALUES (NULL, 'bad') t(a, s) => NULL
+CAST(a AS MAP<INT,INT>)[CAST(s AS INT)] FROM VALUES (NULL, 'bad') t(a, s) => NULL
+element_at(CAST(a AS MAP<INT,INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+try_element_at(CAST(a AS MAP<INT,INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+map_contains_key(CAST(a AS MAP<INT,INT>), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+map_from_arrays(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+concat(CAST(a AS ARRAY<INT>), array(CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+map_concat(CAST(a AS MAP<INT,INT>), map(1, CAST(s AS INT))) FROM VALUES (NULL, 'bad') t(a, s) => ERROR
+str_to_map(CAST(a AS STRING), CAST(CAST(s AS INT) AS STRING)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+array_contains(array(CAST(s AS INT)), a) FROM VALUES (CAST(NULL AS INT), 'bad') t(a, s) => ERROR
+element_at(element_at(CAST(a AS MAP<INT,MAP<INT,INT>>), 1), CAST(s AS INT)) FROM VALUES (NULL, 'bad') t(a, s) => NULL
+element_at(m, CAST(s AS INT)) FROM VALUES (map(1, 2), 'bad'), (NULL, 'bad') t(m, s) => ERROR
+array_append(CAST(NULL AS ARRAY<INT>), 1) => NULL
+array_append(NULL, 1) => ERROR
+array_append(array('a'), 'b') => [a, b]
+string(array_append(a, b)) FROM VALUES (array(1), CAST(NULL AS INT)) t(a, b) => [1, null]
+sum(element_at(m, 1 div i)) FROM VALUES (map(1, 2), 1), (NULL, 0) t(m, i) => 2
+count(*) FROM VALUES (map(1, 2), 1), (NULL, 0) t(m, i) WHERE element_at(m, 1 div i) IS NULL => 1
+sum(size(array_append(a, CAST(s AS INT)))) FROM VALUES (array(1), '1'), (NULL, 'bad') t(a, s) => 2
+element_at(m, 1 div i) FROM VALUES (map(1, 2), 0) t(m, i) => ERROR
+slice(a, 1 div i, 1 div j) FROM VALUES (array(1), CAST(NULL AS INT), 0) t(a, i, j) => NULL
+
+# Keys of maps, and sizes
+m[-0.0D] FROM VALUES (map(0.0D, 7)) t(m) => 7
+element_at(m, 0.0D) FROM VALUES (map(-0.0D, 7)) t(m) => 7
+element_at(m, -0.0F) FROM VALUES (map(0.0F, 7)) t(m) => 7
+m[CAST('NaN' AS DOUBLE)] FROM VALUES (map(CAST('NaN' AS DOUBLE), 7)) t(m) => 7
+m[k] FROM VALUES (map(1, 7), 1) t(m, k) => 7
+m[k] FROM VALUES (map(1, 7), 2) t(m, k) => NULL
+m[k] FROM VALUES (map(1, 7), CAST(NULL AS INT)) t(m, k) => NULL
+sum(m[k]) FROM VALUES (map(1, 7), 1), (map(2, 5), 2), (NULL, 1) t(m, k) => 12
+m[named_struct('a', k)] FROM VALUES (map(named_struct('a', 1), 7), 1) t(m, k) => 7
+m['a'] FROM VALUES (map('a', 7)) t(m) => 7
+m['b'] FROM VALUES (map('a', 7)) t(m) => NULL
+m[1L] FROM VALUES (map(1, 7)) t(m) => 7
+m['1'] FROM VALUES (map(1, 7)) t(m) => 7
+m['x'] FROM VALUES (map(1, 7)) t(m) => ERROR
+m[1] FROM VALUES (map('1', 7)) t(m) => 7
+m[1.5] FROM VALUES (map(1, 7)) t(m) => 7
+m[NULL] FROM VALUES (map(1, 7)) t(m) => NULL
+m[array(1)] FROM VALUES (map(1, 7)) t(m) => ERROR
+m['x'][k] FROM VALUES (map('x', array(5, 6)), 1) t(m, k) => 6
+map(1, 2)[1 div 0] => ERROR
+size(NULL) => NULL
+size(CAST(NULL AS MAP<INT,INT>)) => NULL
+size(CAST(NULL AS ARRAY<INT>)) => NULL
+size(map(1, 2)) => 1
+size(array()) => 0
+size('a') => ERROR
+typeof(size(array(1))) => int
+cardinality(array(array(1, 2))) => 1
+cardinality(CAST(NULL AS ARRAY<INT>)) => NULL
+typeof(cardinality(array(1))) => int
+
+# AND, OR and IN, which stop when the result is known
+string(collect_list(v != 0 AND 100 / v > 1)) FROM VALUES (0) t(v) => [false]
+count_if(v != 0 AND 100 / v > 1) FROM VALUES (0), (5), (200) t(v) => 1
+count_if(v = 0 OR 100 div v > 1) FROM VALUES (0), (5), (200), (NULL) t(v) => 2
+count_if(v != 0 AND 100 % v = 0) FROM VALUES (0), (5), (200) t(v) => 1
+sum(v) FROM VALUES (0), (5), (200) t(v) WHERE v != 0 AND 100 / v > 1 => 5
+sum(v) FROM VALUES (0), (5), (200) t(v) WHERE v = 0 OR 100 / v > 1 => 5
+sum(v) FROM VALUES (0), (5), (200) t(v) WHERE 100 / v > 1 AND v != 0 => ERROR
+count_if(v != 0 AND v < 10 AND 100 / v > 1 AND CAST(s AS INT) > 0) FROM VALUES (0, 'x'), (5, '1'), (200, 'x'), (NULL, '3') t(v, s) => 1
+count_if((v != 0 AND 200 / v > 1) IS NULL) FROM VALUES (0), (5), (NULL) t(v) => 1
+count_if(NOT (v = 0 OR 100 / v > 1)) FROM VALUES (0), (5), (200) t(v) => 1
+v IN (0, 100 / v) FROM VALUES (0) t(v) => true
+v NOT IN (0, 100 div v) FROM VALUES (7) t(v) => true
+v IN (NULL, 0, 100 div v) FROM VALUES (7) t(v) => NULL
+v IN (CAST(s AS INT), 0) FROM VALUES (0, 'bad') t(v, s) => ERROR
+v IN (CAST(s AS INT), 0) FROM VALUES (CAST(NULL AS INT), 'bad') t(v, s) => NULL
+v AND 1 / w > 0 FROM VALUES (CAST(NULL AS BOOLEAN), 0) t(v, w) => ERROR
+filter(a, x -> x != 0 AND 100 / x > 1) FROM VALUES (array(0, 10, 500)) t(a) => [10]
+filter(a, x -> x IN (0, 100 / x)) FROM VALUES (array(0, 10, 500)) t(a) => [0, 10]
+sum(t.v + u.w) FROM VALUES (0), (5) t(v), VALUES (1), (20) u(w) WHERE t.v != 0 AND 100 div t.v > 1 AND u.w > 1 AND u.w = t.v + 15 => 25
+make_date(y, 13, 1) FROM VALUES (CAST(NULL AS INT)) t(y) => NULL
+make_date(y, CAST(m AS INT), 1) FROM VALUES (CAST(NULL AS INT), 'x') t(y, m) => NULL
+array_union(a, slice(array(1), i, 1)) FROM VALUES (CAST(NULL AS ARRAY<INT>), 0) t(a, i) => NULL
 # Dates and intervals of days
 DATE '1998-12-01' - INTERVAL 90 DAYS => 1998-09-02
 DATE '1998-12-01' - INTERVAL '90' DAY => 1998-09-02

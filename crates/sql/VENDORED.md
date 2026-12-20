@@ -28,6 +28,8 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   AST they no longer hold the table, so that the pipe operators share them.
 - The name of an aggregate with a `FILTER` is Spark's, and that of `from_csv` without its schema.
 - `SELECT column.*` gives the fields of a struct.
+- `map[key]` calls `element_at` if the session has it, whose key can be any expression.
+- `DIV` by zero is `NULL` without ANSI mode.
 - A literal `INTERVAL DAY` is marked in its metadata, as a date plus days is a date and not a timestamp.
   Strings and numbers are cast to intervals of days and less here, and not by Arrow.
 

@@ -142,10 +142,12 @@ fn filter_and_projection() {
 
 #[test]
 fn division_is_fractional() {
+    // The quotient by zero is NULL without ANSI mode, which is off here.
     assert_eq!(
         plan("SELECT a / 2, a DIV 2 FROM t"),
         "Projection: spark_divide(t.a, Int32(2)) AS (a / 2), \
-         CAST(t.a AS Int64) / CAST(Int32(2) AS Int64) AS (a DIV 2)\
+         CAST(t.a AS Int64) / CAST(CASE WHEN Int32(2) != CAST(Int32(0) AS Int32) \
+         THEN Int32(2) END AS Int64) AS (a DIV 2)\
          \n  TableScan: t"
     );
 }

@@ -752,3 +752,38 @@ async fn to_json_follows_the_setting_for_null_fields() {
         ])
     );
 }
+
+#[tokio::test]
+async fn skips_what_spark_does_not_evaluate_without_ansi_mode() {
+    let ctx = context();
+    let off = "SET datafusion.execution.enable_ansi_mode = false";
+    ctx.sql(off).await.unwrap().collect().await.unwrap();
+    for (expression, answer) in [
+        ("5 div 0", None),
+        ("5 div 2", Some("2")),
+        ("1.5 div 0.0", None),
+        ("5 div NULL", None),
+        ("v != 0 AND 5 div v > 1 FROM VALUES (0) t(v)", Some("false")),
+        // These fail for some values in any mode.
+        (
+            "element_at(a, 0) FROM VALUES (CAST(NULL AS ARRAY<INT>)) t(a)",
+            None,
+        ),
+        (
+            "array_union(a, slice(array(1), i, 1)) \
+             FROM VALUES (CAST(NULL AS ARRAY<INT>), 0) t(a, i)",
+            None,
+        ),
+    ] {
+        let (expression, from) = expression.split_once(" FROM ").unwrap_or((expression, ""));
+        let from = match from {
+            "" => String::new(),
+            from => format!("FROM {from}"),
+        };
+        let sql = format!("SELECT CAST({expression} AS STRING) AS x {from}");
+        let found = spark_query(&ctx, sql).await.unwrap();
+        let line = found.lines().nth(3).unwrap();
+        let found = line.trim_matches(|c| c == '|' || c == ' ');
+        assert_eq!(found, answer.unwrap_or_default(), "{expression}");
+    }
+}

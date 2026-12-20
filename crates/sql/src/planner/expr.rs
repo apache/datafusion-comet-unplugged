@@ -529,6 +529,20 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 Operator::Divide
             }
             BinaryOp::IntegerDivide => {
+                // Without ANSI mode the quotient by zero is NULL.
+                let ansi = self.context.options().execution.enable_ansi_mode;
+                let right = match right.get_type(schema)? {
+                    t if ansi || t.is_null() => right,
+                    t => {
+                        let zero = cast(lit(0), t);
+                        let divides = binary(right.clone(), Operator::NotEq, zero);
+                        Expr::Case(Case::new(
+                            None,
+                            vec![(Box::new(divides), Box::new(right))],
+                            None,
+                        ))
+                    }
+                };
                 let integral =
                     |e: &Expr| e.get_type(schema).is_ok_and(|t| t.is_integer());
                 if integral(&left) && integral(&right) {
@@ -917,9 +931,21 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                         plan_datafusion_err!("Array subscripts require array_element")
                     })
             }
-            DataType::Map(..) => self
-                .call_function("get_field", vec![base, index])
-                .ok_or_else(|| plan_datafusion_err!("Map subscripts require get_field")),
+            DataType::Map(entries, _) => {
+                // Spark casts the key to the type of the map's keys.
+                let index = match entries.data_type() {
+                    DataType::Struct(fields)
+                        if index.get_type(schema)? != *fields[0].data_type() =>
+                    {
+                        cast(index, fields[0].data_type().clone())
+                    }
+                    _ => index,
+                };
+                self.call_first_function(&["element_at", "get_field"], vec![base, index])
+                    .ok_or_else(|| {
+                        plan_datafusion_err!("Map subscripts require element_at")
+                    })
+            }
             DataType::Struct(_) => match index {
                 Expr::Literal(ScalarValue::Utf8(Some(name)), _) => {
                     self.field_access(base, &name, schema)

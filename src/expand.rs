@@ -30,6 +30,7 @@ pub struct Expander;
 
 const FUNCTIONS: &[&str] = &[
     "abs",
+    "array_append",
     "array_prepend",
     "concat",
     "convert_timezone",
@@ -405,7 +406,16 @@ impl Call<'_> {
             }
             "to_json" | "from_json" | "schema_of_json" | "json_array_length"
             | "json_object_keys" => json::plan(self.name, args, self.schema, self.options)?,
-            "array_prepend" => return self.array_prepend(args),
+            "array_append" | "array_prepend" => {
+                let [array, item] = self.take(args)?;
+                let (array, item) =
+                    collections::with_common_item(self.name, array, item, self.schema)?;
+                let function = match self.name {
+                    "array_append" => collections::array_append(),
+                    _ => collections::array_prepend(),
+                };
+                function.call(vec![array, item])
+            }
             "abs" | "sign" | "signum" => {
                 let [arg] = self.take(args)?;
                 let given = self.type_of(&arg)?;
@@ -474,14 +484,6 @@ impl Call<'_> {
             self.name,
             catalog_string(given)
         )
-    }
-
-    fn array_prepend(&self, args: Vec<Expr>) -> Result<PlannerResult<Vec<Expr>>> {
-        let [array, item] = self.take(args)?;
-        let (array, item) = collections::with_common_item(self.name, array, item, self.schema)?;
-        Ok(PlannerResult::Planned(
-            collections::array_prepend().call(vec![array, item]),
-        ))
     }
 
     /// `decode(value, search, result, ..[, default])`, in which NULL is equal to NULL.
