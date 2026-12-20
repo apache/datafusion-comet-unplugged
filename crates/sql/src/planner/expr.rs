@@ -1290,6 +1290,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             name.as_str(),
             "timestampadd"
                 | "timestampdiff"
+                | "timediff"
                 | "date_add"
                 | "dateadd"
                 | "date_diff"

@@ -10,7 +10,7 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-20, when 4,326 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-20, when 4,499 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
@@ -26,10 +26,13 @@ released library needs. Those that are in a pull request there are in
   ([datafusion-spark#520]).
 - **The fields of an interval's type** are not kept, so `INTERVAL 1 DAY` has the type `interval day to
   second` and is written as `INTERVAL '1 00:00:00' DAY TO SECOND`.
-- **Other answers that differ** in 354 queries of Comet's tests, with no large group left. Among them are
+- **Random values and row ids** are those of Spark's first partition. `rand`, `randn`, `randstr` and
+  `uniform` start again from the seed in each batch, and `monotonically_increasing_id` numbers the rows as if
+  they were in one partition.
+- **Other answers that differ** in 372 queries of Comet's tests, with no large group left. Among them are
   `NULL`s in `arrays_overlap` and `arrays_zip`, `parse_url` of something that is not a URL, and `max` and
   `min` of 0.0 and -0.0, where Spark keeps the first.
-- **Errors that Spark raises and we do not**, in 70 of those 354 queries. 19 of them have two expressions
+- **Errors that Spark raises and we do not**, in 74 of those 372 queries. 19 of them have two expressions
   that share a part, such as `element_at(m1, 1 / x), element_at(m2, 1 / x)`. Spark evaluates that part once
   for all rows, even those that do not need it.
 - The rest of the functions with a [different result](compatibility/functions.md).
@@ -39,12 +42,12 @@ released library needs. Those that are in a pull request there are in
 | Problem | Queries |
 |---|---|
 | `COLLATE` | 167 |
-| The `TIME` type | 137 |
-| Missing functions: `window`, the sketches and others | 118 |
 | Arguments that are not coerced, and a few casts | 50 |
+| Missing functions: `window`, `spark_partition_id`, the sketches and others | 28 |
+| The `TIME` type: its precision, and casts | 24 |
 | Operands and sort keys that Spark does not evaluate | 23 |
 
-The result types come next, with 58 queries.
+The result types come next, with 67 queries.
 
 ## 3. SQL and DataFrame features
 

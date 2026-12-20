@@ -7,7 +7,7 @@
 use std::sync::Arc;
 
 use datafusion::arrow::array::{
-    Array, ArrayRef, AsArray, BinaryBuilder, StringArray, StringBuilder,
+    Array, ArrayRef, AsArray, BinaryBuilder, Int32Array, StringArray, StringBuilder,
 };
 use datafusion::arrow::compute::cast;
 use datafusion::arrow::datatypes::{DataType, Decimal128Type, Float64Type, Int32Type, Int64Type};
@@ -33,7 +33,60 @@ pub fn string_functions() -> Vec<Arc<ScalarUDF>> {
         function("decode", &[Arg::Binary, Text], 0, text, decode),
         validate_utf8(),
         try_validate_utf8(),
+        function("locate", &[Text, Text, Int], 1, int, locate),
+        // DataFusion's `strpos` has the names `position` and `instr`, and loses both when we
+        // register `position`.
+        function("position", &[Text, Text, Int], 1, int, locate),
+        function("instr", &[Text, Text], 0, int, |call| {
+            let args = vec![Arc::clone(&call.args[1]), Arc::clone(&call.args[0])];
+            locate(&Call { args, ..*call })
+        }),
     ]
+}
+
+fn int(_: &[DataType]) -> Result<DataType> {
+    Ok(DataType::Int32)
+}
+
+/// `locate(substring, string[, start])`: where the substring is first found from `start`, counted
+/// in characters from 1. 0 if it is not, and also if `start` is NULL or less than 1.
+fn locate(call: &Call) -> Result<ArrayRef> {
+    let (substrings, strings) = (
+        call.args[0].as_string::<i32>(),
+        call.args[1].as_string::<i32>(),
+    );
+    let starts = call.args.get(2).map(|a| a.as_primitive::<Int32Type>());
+    let found = (0..call.rows).map(|row| {
+        let start = match starts {
+            Some(starts) if starts.is_null(row) => return Some(0),
+            Some(starts) => starts.value(row),
+            None => 1,
+        };
+        if substrings.is_null(row) || strings.is_null(row) {
+            return None;
+        }
+        let Ok(skip) = usize::try_from(start - 1) else {
+            return Some(0);
+        };
+        Some(find(substrings.value(row), strings.value(row), skip))
+    });
+    Ok(Arc::new(found.collect::<Int32Array>()))
+}
+
+/// Where `substring` is in `string` from the character at `skip`, counted from 1, or 0.
+fn find(substring: &str, string: &str, skip: usize) -> i32 {
+    // Spark finds an empty string at the start, wherever it looks from.
+    if substring.is_empty() {
+        return 1;
+    }
+    let Some((from, _)) = string.char_indices().nth(skip) else {
+        return 0;
+    };
+    let Some(at) = string[from..].find(substring) else {
+        return 0;
+    };
+    let at = string[..from + at].chars().count() + 1;
+    i32::try_from(at).unwrap_or(i32::MAX)
 }
 
 pub fn validate_utf8() -> Arc<ScalarUDF> {

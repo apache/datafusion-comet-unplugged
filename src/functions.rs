@@ -4,11 +4,11 @@
 
 //! Spark functions that datafusion-spark does not have yet, or whose answers differ from Spark's.
 
-use std::sync::Arc;
+use std::sync::{Arc, LazyLock};
 
 use datafusion::arrow::array::{
     Array, ArrayRef, AsArray, Float64Array, GenericListArray, Int64Array, MapArray, NullArray,
-    OffsetSizeTrait, StructArray, UInt64Builder,
+    OffsetSizeTrait, StringArray, StructArray, UInt64Builder,
 };
 use datafusion::arrow::compute;
 use datafusion::arrow::compute::kernels::numeric::{
@@ -29,11 +29,29 @@ use datafusion::logical_expr::{
 };
 use datafusion::physical_expr_common::datum::apply;
 
+use crate::random::{random_string, XorShift};
+
+/// Spark's `rand`.
+pub fn rand() -> Arc<ScalarUDF> {
+    static RAND: LazyLock<Arc<ScalarUDF>> =
+        LazyLock::new(|| Arc::new(ScalarUDF::new_from_impl(Random::new(false))));
+    Arc::clone(&RAND)
+}
+
+/// A seed for a function called without one.
+fn any_seed() -> i64 {
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+    now.map(|d| d.as_nanos() as i64).unwrap_or_default()
+}
+
 /// The functions of this module.
 pub fn spark_extra_functions() -> Vec<Arc<ScalarUDF>> {
     vec![
-        Arc::new(ScalarUDF::new_from_impl(Random::new(false))),
+        rand(),
         Arc::new(ScalarUDF::new_from_impl(Random::new(true))),
+        Arc::new(ScalarUDF::new_from_impl(RandomString {
+            signature: Signature::user_defined(Volatility::Volatile),
+        })),
         Arc::new(ScalarUDF::new_from_impl(AssertTrue::new())),
         Arc::new(ScalarUDF::new_from_impl(RaiseError::new())),
         Arc::new(ScalarUDF::new_from_impl(Base64::new())),
@@ -239,34 +257,9 @@ fn overflow(op: Arithmetic, data_type: &DataType) -> DataFusionError {
 /// The error class Spark gives an error that `raise_error` or `assert_true` raises.
 pub const USER_RAISED_EXCEPTION: &str = "[USER_RAISED_EXCEPTION]";
 
-/// A splitmix64 generator.
-struct SplitMix(u64);
-
-impl SplitMix {
-    fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9e37_79b9_7f4a_7c15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
-        z ^ (z >> 31)
-    }
-
-    /// Uniform in [0, 1).
-    fn next_double(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    /// Standard normal, by the Box-Muller transform.
-    fn next_gaussian(&mut self) -> f64 {
-        let u1 = 1.0 - self.next_double();
-        let u2 = self.next_double();
-        (-2.0 * u1.ln()).sqrt() * (std::f64::consts::TAU * u2).cos()
-    }
-}
-
-/// Spark's `rand([seed])` and `randn([seed])`. With a seed, each batch gives the same values on
-/// every run. The values come from a different generator than Spark's, so they do not match
-/// Spark's for the same seed, and each batch starts the sequence again from the seed.
+/// Spark's `rand([seed])` and `randn([seed])`, with Spark's generator. Spark starts it again in
+/// each partition, from the seed plus the index of the partition. We start it again in each batch,
+/// from the seed, so the values are those of Spark's first partition.
 #[derive(Debug, PartialEq, Eq, Hash)]
 struct Random {
     gaussian: bool,
@@ -276,12 +269,9 @@ struct Random {
 
 impl Random {
     fn new(gaussian: bool) -> Self {
-        let seeds = [DataType::Int64, DataType::Int32, DataType::Null];
-        let mut signatures = vec![TypeSignature::Nullary];
-        signatures.extend(seeds.into_iter().map(|t| TypeSignature::Exact(vec![t])));
         Self {
             gaussian,
-            signature: Signature::one_of(signatures, Volatility::Volatile),
+            signature: Signature::user_defined(Volatility::Volatile),
             aliases: if gaussian {
                 vec![]
             } else {
@@ -308,6 +298,26 @@ impl ScalarUDFImpl for Random {
         &self.signature
     }
 
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        match arg_types {
+            [] => Ok(vec![]),
+            [DataType::Int32 | DataType::Int64 | DataType::Null] => Ok(arg_types.to_vec()),
+            [DataType::Int8 | DataType::Int16] => Ok(vec![DataType::Int32]),
+            [given] => plan_err!(
+                "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve `{}` due to data type \
+                 mismatch: The first parameter requires the (\"INT\" or \"BIGINT\") type, \
+                 however it has the type {given}. SQLSTATE: 42K09",
+                self.name()
+            ),
+            _ => plan_err!(
+                "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `{}` requires [0, 1] parameters but the \
+                 actual number is {}. SQLSTATE: 42605",
+                self.name(),
+                arg_types.len()
+            ),
+        }
+    }
+
     fn return_type(&self, _: &[DataType]) -> Result<DataType> {
         Ok(DataType::Float64)
     }
@@ -318,19 +328,14 @@ impl ScalarUDFImpl for Random {
             Some(ColumnarValue::Scalar(s)) => match s {
                 ScalarValue::Int64(v) => *v,
                 ScalarValue::Int32(v) => v.map(i64::from),
-                _ => None,
+                // Spark takes a NULL seed for 0.
+                _ => Some(0),
             },
             Some(ColumnarValue::Array(_)) => {
                 return exec_err!("{} takes a constant seed", self.name())
             }
         };
-        let seed = seed.map(|s| s as u64).unwrap_or_else(|| {
-            std::time::SystemTime::now()
-                .duration_since(std::time::UNIX_EPOCH)
-                .map(|d| d.as_nanos() as u64)
-                .unwrap_or_default()
-        });
-        let mut rng = SplitMix(seed);
+        let mut rng = XorShift::new(seed.unwrap_or_else(any_seed));
         let n = args.number_rows;
         let values = if self.gaussian {
             Float64Array::from_iter_values((0..n).map(|_| rng.next_gaussian()))
@@ -815,5 +820,87 @@ impl ScalarUDFImpl for LeftRight {
             other => other.clone(),
         };
         self.datafusion.invoke_with_args(args)
+    }
+}
+
+/// Spark's `randstr(length[, seed])`, with the values of Spark's first partition, as [`Random`].
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct RandomString {
+    signature: Signature,
+}
+
+impl ScalarUDFImpl for RandomString {
+    fn name(&self) -> &str {
+        "randstr"
+    }
+
+    fn signature(&self) -> &Signature {
+        &self.signature
+    }
+
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        let types = match arg_types {
+            [length] => vec![length],
+            [length, seed] => vec![length, seed],
+            _ => {
+                return plan_err!(
+                    "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `randstr` requires [1, 2] parameters \
+                     but the actual number is {}. SQLSTATE: 42605",
+                    arg_types.len()
+                )
+            }
+        };
+        let (names, wanted) = (["length", "seed"], [DataType::Int32, DataType::Int64]);
+        let checked = types
+            .into_iter()
+            .zip(names)
+            .zip(wanted)
+            .map(|((given, name), wanted)| {
+                let integer = given.is_integer() || given.is_null();
+                match integer || (name == "length" && given.is_string()) {
+                    true => Ok(wanted),
+                    false => plan_err!(
+                    "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve `randstr` due to \
+                     data type mismatch: The `{name}` requires an integer type, however it has \
+                     the type {given}. SQLSTATE: 42K09"
+                ),
+                }
+            });
+        checked.collect()
+    }
+
+    fn return_type(&self, _: &[DataType]) -> Result<DataType> {
+        Ok(DataType::Utf8)
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        let constant = |i: usize| match args.args.get(i) {
+            None => Ok(None),
+            Some(ColumnarValue::Scalar(value)) => Ok(Some(value.clone())),
+            Some(ColumnarValue::Array(_)) => exec_err!(
+                "[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] The arguments of `randstr` must be \
+                 constant. SQLSTATE: 42K09"
+            ),
+        };
+        let length = match constant(0)? {
+            Some(ScalarValue::Int32(Some(length))) => length,
+            _ => 0,
+        };
+        let Ok(length) = usize::try_from(length) else {
+            return exec_err!(
+                "[INVALID_PARAMETER_VALUE.LENGTH] The value of parameter(s) `length` in `randstr` \
+                 is invalid: Expects `length` greater than or equal to 0, but got {length}. \
+                 SQLSTATE: 22023"
+            );
+        };
+        let seed = match constant(1)? {
+            Some(ScalarValue::Int64(seed)) => seed.unwrap_or(0),
+            _ => any_seed(),
+        };
+        let mut rng = XorShift::new(seed);
+        let strings = (0..args.number_rows).map(|_| Some(random_string(&mut rng, length)));
+        Ok(ColumnarValue::Array(Arc::new(StringArray::from_iter(
+            strings,
+        ))))
     }
 }

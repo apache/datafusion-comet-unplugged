@@ -36,6 +36,7 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   for names that are not in `GROUP BY`.
 - A `DATE` with a timestamp becomes the type of the timestamp. `planner::coercion` is public, so that Spark
   Connect widens operands in the same way.
+- `timediff`, like `timestampdiff`, takes its unit without quotes.
 
 ## Known gaps
 

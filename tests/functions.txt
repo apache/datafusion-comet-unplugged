@@ -1293,3 +1293,50 @@ date_trunc('nope', TIMESTAMP'2024-08-15 13:45:56.123456') => NULL
 trunc(DATE'2024-08-15', 'quarter') => 2024-07-01
 trunc(DATE'2024-08-15', 'week') => 2024-08-12
 trunc(DATE'2024-08-15', 'day') => NULL
+
+# Spark's random number generator, with the values of its first partition.
+randstr(10, 0) => ceV0PXaR2I
+randstr(3, NULL) => ceV
+randstr(NULL, 0) => 
+randstr(-1, 0) => ERROR
+uniform(1, 10, 0) => 7
+uniform(1.5, 2.25, 0) => 2.07
+uniform(100, 200, 12345) => 135
+uniform(1, 10, NULL) => 7
+rand(0) => 0.7604953758285915
+rand(1.5) => ERROR
+
+locate('a', 'banana', 3) => 4
+locate('', 'banana', 9) => 1
+locate('a', 'banana', NULL) => 0
+locate('é', 'aéé', 3) => 3
+position('a', 'banana', 3) => 4
+instr('aéé', 'é') => 2
+
+to_number('12,454.8-', '99,999.9S') => -12454.8
+to_number('<12>', '99PR') => -12
+to_number('$78.12', '$99.99') => 78.12
+to_number('45', '000') => ERROR
+to_number('1', '9.9.9') => ERROR
+try_to_number('abc', '999') => NULL
+
+hex(aes_encrypt('Spark', '0000111122223333', 'ECB')) => 348FF37EBDE05B7880BA339068FBDA5E
+CAST(aes_decrypt(unhex('6E7CA17BBB468D3084B5744BCA729FB7B2B7BCB8E4472847D02670489D95FA97DBBA7D3210'), '0000111122223333', 'GCM') AS STRING) => Spark SQL
+CAST(aes_decrypt(unbase64('2NYmDCjgXTbbxGA3/SnJEfFC/JQ7olk2VQWReIAAFKo='), '1234567890abcdef', 'CBC') AS STRING) => Apache Spark
+aes_encrypt('a', 'short') => ERROR
+try_aes_decrypt(unhex('00'), '1234567890abcdef', 'GCM') => NULL
+
+CAST(try_make_interval(1, 2, 3, 4, 5, 6, 7.123456) AS STRING) => 1 years 2 months 25 days 5 hours 6 minutes 7.123456 seconds
+try_make_interval(2147483647, 1) => NULL
+
+CAST(to_time('1:2:3') AS STRING) => 01:02:03
+CAST(to_time('10 AM', 'hh a') AS STRING) => 10:00:00
+CAST(to_time('12:30:45.123456') AS STRING) => 12:30:45.123456
+to_time('25:00') => ERROR
+try_to_time('T24') => NULL
+time_diff('MILLISECOND', TIME '00:00:00.0015', TIME '00:00:00') => -1
+time_diff('DAY', TIME '20:30:29', TIME '21:30:29') => ERROR
+CAST(time_trunc('HOUR', to_time('12:34:56')) AS STRING) => 12:00:00
+CAST(TIME '22:30:00' + INTERVAL '30' MINUTE AS STRING) => 23:00:00
+TIME '22:30:00' + INTERVAL '2' HOUR => ERROR
+timediff(QUARTER, timestamp'2024-01-01 00:00:00', timestamp'2024-08-15 00:00:00') => 2

@@ -329,7 +329,7 @@
    2
   ],
   "expressions/array/array_join_eager_eval_dispatch.sql": [
-   1,
+   2,
    4
   ],
   "expressions/array/array_join_null_replacement.sql": [
@@ -441,11 +441,11 @@
    22
   ],
   "expressions/array/element_at.sql": [
-   1,
+   2,
    3
   ],
   "expressions/array/element_at_ansi.sql": [
-   12,
+   13,
    14
   ],
   "expressions/array/exists.sql": [
@@ -533,7 +533,7 @@
    5
   ],
   "expressions/array/size_nondeterministic_child.sql": [
-   1,
+   4,
    4
   ],
   "expressions/array/size_shared_subexpression.sql": [
@@ -673,7 +673,7 @@
    2
   ],
   "expressions/cast/cast_time.sql": [
-   5,
+   9,
    16
   ],
   "expressions/cast/cast_timestamp_ntz.sql": [
@@ -993,19 +993,19 @@
    3
   ],
   "expressions/datetime/make_time.sql": [
-   3,
+   27,
    30
   ],
   "expressions/datetime/make_time_shuffle.sql": [
-   0,
+   3,
    8
   ],
   "expressions/datetime/make_time_shuffle_range_partition_jvm.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/make_time_shuffle_range_partition_native.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/make_timestamp.sql": [
@@ -1113,19 +1113,19 @@
    3
   ],
   "expressions/datetime/time_add_interval.sql": [
-   0,
+   7,
    9
   ],
   "expressions/datetime/time_diff.sql": [
-   0,
+   9,
    9
   ],
   "expressions/datetime/time_trunc.sql": [
-   0,
+   9,
    9
   ],
   "expressions/datetime/timediff.sql": [
-   0,
+   2,
    2
   ],
   "expressions/datetime/timestamp_labels.sql": [
@@ -1181,7 +1181,7 @@
    1
   ],
   "expressions/datetime/to_time.sql": [
-   0,
+   59,
    72
   ],
   "expressions/datetime/to_timestamp_time_parser_policy.sql": [
@@ -1269,7 +1269,7 @@
    18
   ],
   "expressions/datetime/try_make_interval.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/try_make_timestamp.sql": [
@@ -1469,7 +1469,7 @@
    2
   ],
   "expressions/map/map_from_arrays_nondeterministic_child.sql": [
-   1,
+   5,
    5
   ],
   "expressions/map/map_from_arrays_shared_subexpression.sql": [
@@ -1497,7 +1497,7 @@
    2
   ],
   "expressions/map/map_lookup_shared_subexpression.sql": [
-   33,
+   35,
    45
   ],
   "expressions/map/map_lookup_shared_subexpression_decimal.sql": [
@@ -1741,7 +1741,7 @@
    2
   ],
   "expressions/math/nondeterministic_operand.sql": [
-   0,
+   3,
    4
   ],
   "expressions/math/pi.sql": [
@@ -1825,15 +1825,15 @@
    2
   ],
   "expressions/misc/aes.sql": [
-   0,
+   9,
    9
   ],
   "expressions/misc/aes_cbc.sql": [
-   0,
+   1,
    1
   ],
   "expressions/misc/aes_try_decrypt.sql": [
-   0,
+   4,
    4
   ],
   "expressions/misc/codegen_dispatch_calendar_interval_output.sql": [
@@ -1877,7 +1877,7 @@
    19
   ],
   "expressions/misc/uniform.sql": [
-   0,
+   4,
    4
   ],
   "expressions/misc/uuid.sql": [
@@ -2025,7 +2025,7 @@
    5
   ],
   "expressions/string/locate.sql": [
-   0,
+   2,
    2
   ],
   "expressions/string/lower.sql": [
@@ -2053,7 +2053,7 @@
    2
   ],
   "expressions/string/randstr.sql": [
-   0,
+   14,
    14
   ],
   "expressions/string/regexp_count.sql": [
@@ -2293,7 +2293,7 @@
    2
   ],
   "expressions/string/to_number.sql": [
-   0,
+   2,
    2
   ],
   "expressions/string/try_to_binary.sql": [
@@ -2301,7 +2301,7 @@
    2
   ],
   "expressions/string/try_to_number.sql": [
-   0,
+   2,
    2
   ],
   "expressions/string/unbase64.sql": [
@@ -2728,8 +2728,8 @@
   "acos": "same",
   "acosh": "same",
   "add_months": "same",
-  "aes_decrypt": "missing",
-  "aes_encrypt": "missing",
+  "aes_decrypt": "same",
+  "aes_encrypt": "same",
   "aggregate": "same",
   "and": "same",
   "any": "same",
@@ -2828,7 +2828,7 @@
   "current_database": "same",
   "current_date": "same",
   "current_schema": "same",
-  "current_time": "fails",
+  "current_time": "partly",
   "current_timestamp": "same",
   "current_timezone": "same",
   "current_user": "missing",
@@ -2953,7 +2953,7 @@
   "listagg": "partly",
   "ln": "same",
   "localtimestamp": "same",
-  "locate": "partly",
+  "locate": "same",
   "log": "same",
   "log10": "same",
   "log1p": "same",
@@ -2965,7 +2965,7 @@
   "make_date": "same",
   "make_dt_interval": "same",
   "make_interval": "same",
-  "make_time": "fails",
+  "make_time": "same",
   "make_timestamp": "partly",
   "make_timestamp_ltz": "partly",
   "make_timestamp_ntz": "partly",
@@ -2992,7 +2992,7 @@
   "minute": "partly",
   "mod": "partly",
   "mode": "partly",
-  "monotonically_increasing_id": "missing",
+  "monotonically_increasing_id": "same",
   "month": "same",
   "monthname": "same",
   "months_between": "same",
@@ -3022,7 +3022,7 @@
   "pmod": "same",
   "posexplode": "same",
   "posexplode_outer": "same",
-  "position": "partly",
+  "position": "same",
   "positive": "same",
   "pow": "same",
   "power": "same",
@@ -3034,7 +3034,7 @@
   "rand": "same",
   "randn": "same",
   "random": "same",
-  "randstr": "missing",
+  "randstr": "same",
   "range": "same",
   "rank": "fails",
   "reduce": "same",
@@ -3124,9 +3124,9 @@
   "theta_sketch_estimate": "missing",
   "theta_union": "fails",
   "theta_union_agg": "fails",
-  "time": "fails",
-  "time_diff": "missing",
-  "time_trunc": "fails",
+  "time": "same",
+  "time_diff": "same",
+  "time_trunc": "same",
   "timestamp": "same",
   "timestamp_micros": "same",
   "timestamp_millis": "same",
@@ -3137,8 +3137,8 @@
   "to_csv": "same",
   "to_date": "same",
   "to_json": "partly",
-  "to_number": "missing",
-  "to_time": "fails",
+  "to_number": "same",
+  "to_time": "same",
   "to_timestamp": "same",
   "to_timestamp_ltz": "same",
   "to_timestamp_ntz": "same",
@@ -3154,11 +3154,11 @@
   "trim": "same",
   "trunc": "same",
   "try_add": "partly",
-  "try_aes_decrypt": "missing",
+  "try_aes_decrypt": "same",
   "try_avg": "partly",
   "try_divide": "partly",
   "try_element_at": "same",
-  "try_make_interval": "missing",
+  "try_make_interval": "same",
   "try_make_timestamp": "partly",
   "try_make_timestamp_ltz": "partly",
   "try_make_timestamp_ntz": "partly",
@@ -3171,8 +3171,8 @@
   "try_sum": "same",
   "try_to_binary": "same",
   "try_to_date": "same",
-  "try_to_number": "missing",
-  "try_to_time": "missing",
+  "try_to_number": "same",
+  "try_to_time": "same",
   "try_to_timestamp": "same",
   "try_url_decode": "same",
   "try_validate_utf8": "same",
@@ -3181,7 +3181,7 @@
   "ucase": "same",
   "unbase64": "same",
   "unhex": "same",
-  "uniform": "missing",
+  "uniform": "same",
   "unix_date": "same",
   "unix_micros": "same",
   "unix_millis": "same",

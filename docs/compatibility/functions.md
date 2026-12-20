@@ -27,7 +27,9 @@ outside ASCII, which Java's does only with `(?u)`.
 `format_number` takes the patterns of `DecimalFormat` that have digits, commas and a point, with text
 before and after them. Percentages, exponents and quotes are errors.
 
-`rand` and `randn` with a seed repeat their values on every run, but not Spark's values.
+`rand`, `randn`, `randstr` and `uniform` with a seed give the values of Spark's first partition. They start
+again from the seed in each batch, where Spark goes on. `monotonically_increasing_id` gives the ids of rows in one
+partition, and only in a projection or a filter. A `TIME` keeps no precision, so `TIME(3)` is `TIME(6)`.
 
 `date_format`, `to_timestamp` and the other functions of datetime patterns take Spark's, except for `g`, full names of time zones
 other than UTC (`zzzz`), and short names of zones that have none in the time zone database. These are errors.
@@ -56,24 +58,24 @@ read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`
 | [CSV](#csv) | 3 |  |  |  |  |  | 3 |
 | [Collection](#collection) | 5 | 1 |  |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
-| [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
-| [Date and time](#date-and-time) | 51 | 12 | 2 |  | 7 | 3 | 75 |
+| [Conversion](#conversion) | 14 |  |  |  |  |  | 14 |
+| [Date and time](#date-and-time) | 57 | 13 | 2 |  | 3 |  | 75 |
 | [Generator](#generator) | 7 |  |  |  |  | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 6 | 1 |  |  |  |  | 7 |
 | [Lambda](#lambda) | 11 | 1 |  |  |  |  | 12 |
 | [Map](#map) | 9 |  |  |  |  |  | 9 |
-| [Math](#math) | 56 | 10 | 1 |  |  | 1 | 68 |
-| [Other](#other) | 11 |  |  |  | 8 | 28 | 47 |
+| [Math](#math) | 57 | 10 | 1 |  |  |  | 68 |
+| [Other](#other) | 15 |  |  |  | 8 | 24 | 47 |
 | [Predicate](#predicate) | 19 | 2 |  |  |  |  | 21 |
-| [String](#string) | 54 | 13 |  |  | 1 | 5 | 73 |
+| [String](#string) | 59 | 11 |  |  | 1 | 2 | 73 |
 | [Struct](#struct) | 2 |  |  |  |  |  | 2 |
 | [Table](#table) | 1 |  |  |  |  |  | 1 |
 | [URL](#url) | 5 |  |  |  |  |  | 5 |
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 367 | 51 | 4 |  | 33 | 60 | 515 |
+| **All** | 384 | 50 | 4 |  | 28 | 49 | 515 |
 
 ## Aggregate
 
@@ -138,35 +140,27 @@ Same as Spark: `between`, `coalesce`, `if`, `ifnull`, `nanvl`, `nullif`, `nullif
 
 ## Conversion
 
-Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double`, `float`, `int`, `smallint`, `string`, `timestamp`, `tinyint`
+Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double`, `float`, `int`, `smallint`, `string`, `time`, `timestamp`, `tinyint`
 
-| Function | Status | Details |
-|---|---|---|
-| `time` | Fails | Arrow type Time64(µs) has no Spark type |
 
 ## Date and time
 
-Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timestamp`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `date_trunc`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
-
-Missing: `time_diff`, `try_make_interval`, `try_to_time`
+Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timestamp`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `date_trunc`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_interval`, `make_time`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `time_diff`, `time_trunc`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_time`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_make_interval`, `try_to_date`, `try_to_time`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
 
 | Function | Status | Details |
 |---|---|---|
-| `current_time` | Fails | Arrow type Time64(ns) has no Spark type |
+| `current_time` | Partly | 1 of 5 examples. Fails: Error during planning: Cannot resolve column `current_time`. Available columns: none |
 | `date_part` | Partly | 4 of 8 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functio... |
 | `datepart` | Partly | 4 of 8 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functio... |
 | `extract` | Partly | 4 of 11 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functi... |
 | `from_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `hour` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'hour' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
-| `make_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `make_timestamp` | Partly | 2 of 5 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
 | `make_timestamp_ltz` | Partly | 4 of 6 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
 | `make_timestamp_ntz` | Partly | 3 of 4 examples. Fails: Error during planning: Execution error: Function 'make\_timestamp\_ntz' user-defined coercion failed with: Error du... |
 | `minute` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'minute' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
 | `second` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'second' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
 | `session_window` | Fails | Cannot resolve column `session_window.start`. Available columns: tab.a, tab.b |
-| `time_trunc` | Fails | Arrow type Time64(µs) has no Spark type |
-| `to_time` | Fails | Arrow type Time64(ns) has no Spark type |
 | `to_utc_timestamp` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `try_make_timestamp` | Partly | 6 of 9 examples. Fails: Error during planning: Execution error: Function 'spark\_try\_make\_timestamp' user-defined coercion failed with: Er... |
 | `try_make_timestamp_ltz` | Partly | 5 of 7 examples. Fails: Error during planning: Execution error: Function 'spark\_try\_make\_timestamp' user-defined coercion failed with: Er... |
@@ -209,9 +203,7 @@ Same as Spark: `map`, `map_concat`, `map_contains_key`, `map_entries`, `map_from
 
 ## Math
 
-Same as Spark: `*`, `+`, `-`, `/`, `abs`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `bround`, `cbrt`, `conv`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `e`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sign`, `signum`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `try_mod`, `unhex`, `width_bucket`
-
-Missing: `uniform`
+Same as Spark: `*`, `+`, `-`, `/`, `abs`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `bround`, `cbrt`, `conv`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `e`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sign`, `signum`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `try_mod`, `unhex`, `uniform`, `width_bucket`
 
 | Function | Status | Details |
 |---|---|---|
@@ -229,9 +221,9 @@ Missing: `uniform`
 
 ## Other
 
-Same as Spark: `assert_true`, `bitmap_bit_position`, `bitmap_bucket_number`, `bitmap_count`, `current_catalog`, `current_database`, `current_schema`, `raise_error`, `typeof`, `uuid`, `version`
+Same as Spark: `aes_decrypt`, `aes_encrypt`, `assert_true`, `bitmap_bit_position`, `bitmap_bucket_number`, `bitmap_count`, `current_catalog`, `current_database`, `current_schema`, `monotonically_increasing_id`, `raise_error`, `try_aes_decrypt`, `typeof`, `uuid`, `version`
 
-Missing: `aes_decrypt`, `aes_encrypt`, `approx_top_k_estimate`, `current_user`, `hll_sketch_estimate`, `input_file_block_length`, `input_file_block_start`, `java_method`, `kll_sketch_get_n_bigint`, `kll_sketch_get_n_double`, `kll_sketch_get_n_float`, `kll_sketch_get_quantile_bigint`, `kll_sketch_get_quantile_double`, `kll_sketch_get_quantile_float`, `kll_sketch_get_rank_bigint`, `kll_sketch_get_rank_double`, `kll_sketch_get_rank_float`, `kll_sketch_to_string_bigint`, `kll_sketch_to_string_double`, `kll_sketch_to_string_float`, `monotonically_increasing_id`, `reflect`, `session_user`, `spark_partition_id`, `theta_sketch_estimate`, `try_aes_decrypt`, `try_reflect`, `user`
+Missing: `approx_top_k_estimate`, `current_user`, `hll_sketch_estimate`, `input_file_block_length`, `input_file_block_start`, `java_method`, `kll_sketch_get_n_bigint`, `kll_sketch_get_n_double`, `kll_sketch_get_n_float`, `kll_sketch_get_quantile_bigint`, `kll_sketch_get_quantile_double`, `kll_sketch_get_quantile_float`, `kll_sketch_get_rank_bigint`, `kll_sketch_get_rank_double`, `kll_sketch_get_rank_float`, `kll_sketch_to_string_bigint`, `kll_sketch_to_string_double`, `kll_sketch_to_string_float`, `reflect`, `session_user`, `spark_partition_id`, `theta_sketch_estimate`, `try_reflect`, `user`
 
 | Function | Status | Details |
 |---|---|---|
@@ -255,9 +247,9 @@ Same as Spark: `!`, `<`, `<=`, `<=>`, `=`, `==`, `>`, `>=`, `and`, `equal_null`,
 
 ## String
 
-Same as Spark: `ascii`, `base64`, `char`, `char_length`, `character_length`, `chr`, `concat_ws`, `contains`, `decode`, `elt`, `encode`, `find_in_set`, `format_number`, `format_string`, `initcap`, `instr`, `is_valid_utf8`, `lcase`, `len`, `length`, `lower`, `ltrim`, `luhn_check`, `make_valid_utf8`, `mask`, `octet_length`, `printf`, `quote`, `regexp_count`, `regexp_extract`, `regexp_extract_all`, `regexp_instr`, `regexp_replace`, `regexp_substr`, `repeat`, `replace`, `right`, `rtrim`, `soundex`, `space`, `split`, `split_part`, `substr`, `substring`, `substring_index`, `to_binary`, `translate`, `trim`, `try_to_binary`, `try_validate_utf8`, `ucase`, `unbase64`, `upper`, `validate_utf8`
+Same as Spark: `ascii`, `base64`, `char`, `char_length`, `character_length`, `chr`, `concat_ws`, `contains`, `decode`, `elt`, `encode`, `find_in_set`, `format_number`, `format_string`, `initcap`, `instr`, `is_valid_utf8`, `lcase`, `len`, `length`, `locate`, `lower`, `ltrim`, `luhn_check`, `make_valid_utf8`, `mask`, `octet_length`, `position`, `printf`, `quote`, `randstr`, `regexp_count`, `regexp_extract`, `regexp_extract_all`, `regexp_instr`, `regexp_replace`, `regexp_substr`, `repeat`, `replace`, `right`, `rtrim`, `soundex`, `space`, `split`, `split_part`, `substr`, `substring`, `substring_index`, `to_binary`, `to_number`, `translate`, `trim`, `try_to_binary`, `try_to_number`, `try_validate_utf8`, `ucase`, `unbase64`, `upper`, `validate_utf8`
 
-Missing: `collation`, `randstr`, `sentences`, `to_number`, `try_to_number`
+Missing: `collation`, `sentences`
 
 | Function | Status | Details |
 |---|---|---|
@@ -267,10 +259,8 @@ Missing: `collation`, `randstr`, `sentences`, `to_number`, `try_to_number`
 | `endswith` | Partly | 3 of 5 examples. Fails: Error during planning: Function 'ends\_with' requires String, but received Binary (DataType: Binary). Hint: Binary... |
 | `left` | Partly | 1 of 2 examples. Different result: `Spa`, Spark gives `537061` |
 | `levenshtein` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'levenshtein' expects 2 arguments but received 3. |
-| `locate` | Partly | 1 of 3 examples. Missing: no function `locate` |
 | `lpad` | Partly | 3 of 5 examples. Different result: `202020EFBFBDEFBFBD`, Spark gives `000000AABB` |
 | `overlay` | Partly | 4 of 8 examples. Different result: `Spark_SQL`, Spark gives `537061726b5f53514c` |
-| `position` | Partly | 1 of 3 examples. Different result: `0`, Spark gives `4` |
 | `rpad` | Partly | 3 of 5 examples. Different result: `EFBFBDEFBFBD202020`, Spark gives `AABB000000` |
 | `startswith` | Partly | 3 of 5 examples. Fails: Error during planning: Function 'starts\_with' requires String, but received Binary (DataType: Binary). Hint: Bina... |
 | `to_char` | Partly | 1 of 9 examples. Fails: Error during planning: Execution error: Function 'to\_char' user-defined coercion failed with: This feature is not... |

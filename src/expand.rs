@@ -59,6 +59,7 @@ const FUNCTIONS: &[&str] = &[
     "make_timestamp",
     "make_timestamp_ltz",
     "map_contains_key",
+    "uniform",
     "month",
     "now",
     "nullifzero",
@@ -70,6 +71,7 @@ const FUNCTIONS: &[&str] = &[
     "timestamp_seconds",
     "timestampadd",
     "timestampdiff",
+    "timediff",
     "to_csv",
     "to_json",
     "to_timestamp",
@@ -277,7 +279,10 @@ impl Call<'_> {
         };
         let third = time(third)?;
         Ok(
-            if matches!(self.name, "timestampdiff" | "date_diff" | "datediff") {
+            if matches!(
+                self.name,
+                "timestampdiff" | "timediff" | "date_diff" | "datediff"
+            ) {
                 let second = time(second)?;
                 interval::timestampdiff().call(vec![unit, second, third])
             } else {
@@ -331,6 +336,62 @@ impl Call<'_> {
              SQLSTATE: 42605",
             self.name
         )
+    }
+
+    /// Spark's `uniform(min, max[, seed])`, which is `min + (max - min) * rand(seed)` of the
+    /// type of `min` and `max`.
+    fn uniform(&self, args: Vec<Expr>) -> Result<Expr> {
+        let (min, max, seed) = match <[Expr; 3]>::try_from(args) {
+            Ok([min, max, seed]) => (min, max, vec![seed]),
+            Err(args) => {
+                let [min, max] = self.take(args)?;
+                (min, max, vec![])
+            }
+        };
+        for (arg, name) in [(&min, "min"), (&max, "max")]
+            .into_iter()
+            .chain(seed.iter().zip(["seed"]))
+        {
+            if !arg.column_refs().is_empty() {
+                return plan_err!(
+                    "[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] Cannot resolve `uniform` due to data \
+                     type mismatch: the input `{name}` should be a foldable integer or \
+                     floating-point expression; however, got {arg}. SQLSTATE: 42K09"
+                );
+            }
+        }
+        let (low, high) = (self.type_of(&min)?, self.type_of(&max)?);
+        if low.is_null() || high.is_null() {
+            return Ok(lit(ScalarValue::Float64(None)));
+        }
+        let width = |t: &DataType| t.primitive_width().unwrap_or_default();
+        let wider = |a: &DataType, b: &DataType| match width(a) > width(b) {
+            true => a.clone(),
+            false => b.clone(),
+        };
+        let to = match (&low, &high) {
+            (l, h) if l.is_integer() && h.is_integer() => wider(l, h),
+            (DataType::Float64, _) | (_, DataType::Float64) => DataType::Float64,
+            (DataType::Float32, _) | (_, DataType::Float32) => DataType::Float32,
+            (DataType::Decimal128(lp, ls), DataType::Decimal128(hp, hs)) => {
+                match lp - *ls as u8 >= hp - *hs as u8 && ls >= hs && low != high {
+                    true => low.clone(),
+                    false => high.clone(),
+                }
+            }
+            (_, DataType::Decimal128(..)) => high.clone(),
+            (DataType::Decimal128(..), _) => low.clone(),
+            _ => {
+                return plan_err!(
+                    "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve `uniform` due to \
+                     data type mismatch: `min` and `max` must be numeric, however they have the \
+                     types {low} and {high}. SQLSTATE: 42K09"
+                )
+            }
+        };
+        let (min, max) = (cast(min, DataType::Float64), cast(max, DataType::Float64));
+        let value = min.clone() + (max - min) * crate::functions::rand().call(seed);
+        Ok(cast(value, to))
     }
 
     fn take<const N: usize>(&self, args: Vec<Expr>) -> Result<[Expr; N]> {
@@ -452,9 +513,10 @@ impl Call<'_> {
                 function.call(vec![arg])
             }
             "date_diff" | "datediff" => return Ok(PlannerResult::Original(args)),
-            "timestampadd" | "timestampdiff" => self.with_unit(args)?,
+            "timestampadd" | "timestampdiff" | "timediff" => self.with_unit(args)?,
             "concat" => return collections::concat_arrays(args, self.schema),
             "decode" if args.len() != 2 => self.decode_cases(args)?,
+            "uniform" => self.uniform(args)?,
             "map_contains_key" => {
                 let [map, key] = self.take(args)?;
                 collections::map_contains_key(map, key, self.schema)?

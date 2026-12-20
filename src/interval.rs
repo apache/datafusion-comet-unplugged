@@ -15,16 +15,21 @@ use datafusion::arrow::array::{
     IntervalYearMonthArray, TimestampMicrosecondArray,
 };
 use datafusion::arrow::compute::try_binary;
+use datafusion::arrow::datatypes::FieldRef;
 use datafusion::arrow::datatypes::{
     i256, DataType, Date32Type, Decimal128Type, DurationMicrosecondType, Float64Type, Int64Type,
     IntervalUnit, IntervalYearMonthType, TimeUnit, TimestampMicrosecondType,
 };
 use datafusion::arrow::error::ArrowError;
 use datafusion::common::{exec_err, plan_err, DFSchema, Result};
-use datafusion::logical_expr::{cast, lit, Expr, ExprSchemable, ScalarUDF};
+use datafusion::logical_expr::{
+    cast, lit, ColumnarValue, Expr, ExprSchemable, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF,
+    ScalarUDFImpl, Signature,
+};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
 
 use crate::datetime::{utc, Zone};
+use crate::time_of_day;
 use crate::udf::Arg::{Any, Long, Text};
 use crate::udf::{function, Call};
 
@@ -38,7 +43,47 @@ pub fn interval_functions() -> Vec<Arc<ScalarUDF>> {
         plus_days(),
         timestampadd(),
         timestampdiff(),
+        Arc::new(ScalarUDF::new_from_impl(TryMakeInterval(
+            datafusion_spark::function::datetime::make_interval(),
+        ))),
     ]
+}
+
+/// Spark's `try_make_interval`. datafusion-spark's `make_interval` already gives NULL where Spark's
+/// fails, so this is the same function under the name that executors look for.
+#[derive(Debug, PartialEq, Eq, Hash)]
+struct TryMakeInterval(Arc<ScalarUDF>);
+
+impl ScalarUDFImpl for TryMakeInterval {
+    fn name(&self) -> &str {
+        "try_make_interval"
+    }
+
+    fn signature(&self) -> &Signature {
+        self.0.signature()
+    }
+
+    fn coerce_types(&self, arg_types: &[DataType]) -> Result<Vec<DataType>> {
+        if arg_types.is_empty() {
+            return plan_err!(
+                "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `try_make_interval` requires [1, 2, 3, 4, \
+                 5, 6, 7] parameters but the actual number is 0. SQLSTATE: 42605"
+            );
+        }
+        self.0.coerce_types(arg_types)
+    }
+
+    fn return_type(&self, arg_types: &[DataType]) -> Result<DataType> {
+        self.0.return_type(arg_types)
+    }
+
+    fn return_field_from_args(&self, args: ReturnFieldArgs) -> Result<FieldRef> {
+        self.0.return_field_from_args(args)
+    }
+
+    fn invoke_with_args(&self, args: ScalarFunctionArgs) -> Result<ColumnarValue> {
+        self.0.invoke_with_args(args)
+    }
 }
 
 fn first(args: &[DataType]) -> Result<DataType> {
@@ -449,7 +494,22 @@ pub fn plan(
             }
         })
     };
+    let is_time = |t: &DataType| matches!(t, DataType::Time32(_) | DataType::Time64(_));
+    let is_duration = |t: &DataType| matches!(t, DataType::Duration(_));
     Ok(Some(match op {
+        BinaryOperator::Plus if is_time(&from) && is_duration(&to) => {
+            time_of_day::plus_duration().call(vec![left.clone(), right.clone()])
+        }
+        BinaryOperator::Plus if is_duration(&from) && is_time(&to) => {
+            time_of_day::plus_duration().call(vec![right.clone(), left.clone()])
+        }
+        BinaryOperator::Minus if is_time(&from) && is_duration(&to) => {
+            let back = multiply().call(vec![right.clone(), lit(-1i64)]);
+            time_of_day::plus_duration().call(vec![left.clone(), back])
+        }
+        BinaryOperator::Minus if is_time(&from) && is_time(&to) => {
+            time_of_day::minus_time().call(vec![left.clone(), right.clone()])
+        }
         BinaryOperator::Multiply if is_interval(&from) => {
             multiply().call(vec![left.clone(), number(right, &to)?])
         }

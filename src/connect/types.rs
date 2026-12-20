@@ -36,6 +36,8 @@ pub fn client_type(t: &DataType, time_zone: &str) -> DataType {
         }
         DataType::Timestamp(_, None) => DataType::Timestamp(TimeUnit::Microsecond, None),
         DataType::Duration(_) => DataType::Duration(TimeUnit::Microsecond),
+        // Spark sends a TIME in nanoseconds.
+        DataType::Time32(_) | DataType::Time64(_) => DataType::Time64(TimeUnit::Nanosecond),
         DataType::Dictionary(_, value) => client_type(value, time_zone),
         DataType::RunEndEncoded(_, values) => client_type(values.data_type(), time_zone),
         DataType::List(f)
@@ -139,6 +141,10 @@ pub fn spark_type(t: &DataType) -> Result<SparkType> {
         DataType::Date32 => Kind::Date(dt::Date::default()),
         DataType::Timestamp(_, Some(_)) => Kind::Timestamp(dt::Timestamp::default()),
         DataType::Timestamp(_, None) => Kind::TimestampNtz(dt::TimestampNtz::default()),
+        DataType::Time32(_) | DataType::Time64(_) => Kind::Time(dt::Time {
+            precision: Some(6),
+            ..Default::default()
+        }),
         DataType::Duration(_) => Kind::DayTimeInterval(dt::DayTimeInterval {
             start_field: Some(0),
             end_field: Some(3),
@@ -365,6 +371,7 @@ fn type_name(t: &DataType) -> String {
         DataType::Timestamp(_, Some(_)) => "timestamp".into(),
         DataType::Timestamp(_, None) => "timestamp_ntz".into(),
         DataType::Duration(_) => "interval day to second".into(),
+        DataType::Time32(_) | DataType::Time64(_) => "time(6)".into(),
         DataType::Interval(IntervalUnit::YearMonth) => "interval year to month".into(),
         DataType::Interval(_) => "interval".into(),
         DataType::List(_) => "array".into(),
