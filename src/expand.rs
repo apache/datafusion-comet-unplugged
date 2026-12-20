@@ -17,11 +17,11 @@ use datafusion::logical_expr::planner::{ContextProvider, PlannerResult};
 use datafusion::logical_expr::{
     binary_expr, cast, lit, Case, Expr, ExprSchemable, LogicalPlan, Operator, ScalarUDF,
 };
-use datafusion_spark_sql::planner::{Generated, PlannerExtension};
+use datafusion_spark_sql::planner::{Generated, PivotClause, PlannerExtension, UnpivotClause};
 
 use crate::connect::catalog_string;
 use crate::generate::{Generator, GENERATORS};
-use crate::{collections, interval, strings, time, try_arithmetic};
+use crate::{collections, interval, pivot, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
 /// for those in [`ARGUMENTS`].
@@ -201,6 +201,23 @@ impl PlannerExtension for Expander {
         };
         let (plan, columns) = generator.unnest(input, &functions)?;
         Ok(Generated { plan, columns })
+    }
+
+    fn plan_pivot(
+        &self,
+        input: &LogicalPlan,
+        clause: &PivotClause,
+        options: &ConfigOptions,
+    ) -> Result<Option<LogicalPlan>> {
+        pivot::pivot(input.clone(), clause.clone(), options).map(Some)
+    }
+
+    fn plan_unpivot(
+        &self,
+        input: &LogicalPlan,
+        clause: &UnpivotClause,
+    ) -> Result<Option<LogicalPlan>> {
+        pivot::unpivot(input.clone(), clause.clone()).map(Some)
     }
 }
 

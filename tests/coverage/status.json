@@ -1,7 +1,7 @@
 {
  "comet": {
   "expressions/aggregate/PivotFirst.sql": [
-   0,
+   31,
    36
   ],
   "expressions/aggregate/PivotFirst_collation.sql": [
@@ -2541,7 +2541,8 @@
   "spark-connect/DataFrame/`distinct`, `dropDuplicates`": "same",
   "spark-connect/DataFrame/`explain`": "same",
   "spark-connect/DataFrame/`fillna`, `dropna`, `replace`": "fails",
-  "spark-connect/DataFrame/`groupBy().pivot`": "fails",
+  "spark-connect/DataFrame/`groupBy().pivot`": "same",
+  "spark-connect/DataFrame/`groupBy().pivot` that finds the values": "same",
   "spark-connect/DataFrame/`groupBy`, `agg`": "same",
   "spark-connect/DataFrame/`intersect`, `subtract`": "same",
   "spark-connect/DataFrame/`join`": "same",
@@ -2628,14 +2629,15 @@
   "sql/Queries/`GROUP BY`, `HAVING`": "same",
   "sql/Queries/`GROUPING SETS`": "same",
   "sql/Queries/`MINUS`": "same",
-  "sql/Queries/`PIVOT`": "fails",
+  "sql/Queries/`PIVOT`": "same",
+  "sql/Queries/`PIVOT` and `UNPIVOT` of several columns": "same",
   "sql/Queries/`ROLLUP`": "same",
   "sql/Queries/`SELECT * EXCEPT`": "same",
   "sql/Queries/`SELECT DISTINCT`": "same",
   "sql/Queries/`SORT BY`, `DISTRIBUTE BY`": "fails",
   "sql/Queries/`TABLESAMPLE`": "fails",
   "sql/Queries/`UNION`, `INTERSECT`, `EXCEPT`": "same",
-  "sql/Queries/`UNPIVOT`": "fails",
+  "sql/Queries/`UNPIVOT`": "same",
   "sql/Queries/`VALUES` as a table": "same",
   "sql/Queries/`VALUES` without parentheses": "same",
   "sql/Queries/`WHERE`, `ORDER BY`, `LIMIT`, `OFFSET`": "same",

@@ -2,7 +2,7 @@
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
-//! Queries with Spark's generators, and the answers of Spark to them, from `tests/generators.txt`.
+//! Queries, and the answers of Spark to them, from `tests/generators.txt` and `tests/pivot.txt`.
 
 use comet_unplugged::sql::plan_sql;
 use comet_unplugged::{spark_session_config, spark_session_state, standalone};
@@ -10,10 +10,20 @@ use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::error::Result;
 use datafusion::prelude::SessionContext;
 
-/// The rows of `query`, sorted, or `ERROR`.
-async fn rows(ctx: &SessionContext, query: &str) -> String {
+const GENERATORS: &str = include_str!("generators.txt");
+const PIVOT: &str = include_str!("pivot.txt");
+
+/// The rows of `query`, sorted, or `ERROR`. If `names`, after the names of its columns.
+async fn rows(ctx: &SessionContext, query: &str, names: bool) -> String {
     let run = async {
         let plan = plan_sql(&ctx.state(), query).await?;
+        let header = plan
+            .schema()
+            .fields()
+            .iter()
+            .map(|f| f.name().as_str())
+            .collect::<Vec<_>>()
+            .join(", ");
         let batches = ctx.execute_logical_plan(plan).await?.collect().await?;
         let mut rows = vec![];
         for batch in &batches {
@@ -32,20 +42,30 @@ async fn rows(ctx: &SessionContext, query: &str) -> String {
             }
         }
         rows.sort();
-        Ok(rows.join("; "))
+        let rows = rows.join("; ");
+        Ok(if names {
+            format!("{header}: {rows}")
+        } else {
+            rows
+        })
     };
     let result: Result<String> = run.await;
     result.unwrap_or_else(|_| "ERROR".to_string())
 }
 
-async fn check(ctx: &SessionContext) {
+/// A line without an answer is a `WITH` clause, which goes before each of the queries after it.
+async fn check(ctx: &SessionContext, file: &str, names: bool) {
     let mut wrong = vec![];
-    for line in include_str!("generators.txt").lines() {
+    let mut with = "";
+    for line in file.lines() {
         if line.is_empty() || line.starts_with('#') {
             continue;
         }
-        let (query, answer) = line.rsplit_once(" => ").unwrap();
-        let ours = rows(ctx, query).await;
+        let Some((query, answer)) = line.rsplit_once(" => ") else {
+            with = line;
+            continue;
+        };
+        let ours = rows(ctx, &format!("{with} {query}"), names).await;
         if ours != answer {
             wrong.push(format!("{query} => {ours}, and not {answer}"));
         }
@@ -54,12 +74,16 @@ async fn check(ctx: &SessionContext) {
 }
 
 #[tokio::test]
-async fn generators_return_what_spark_returns() {
+async fn queries_return_what_spark_returns() {
     let state = spark_session_state(spark_session_config()).unwrap();
-    check(&SessionContext::new_with_state(state)).await;
+    let ctx = SessionContext::new_with_state(state);
+    check(&ctx, GENERATORS, false).await;
+    check(&ctx, PIVOT, true).await;
 }
 
 #[tokio::test]
-async fn executors_run_generators() {
-    check(&standalone().await.unwrap()).await;
+async fn executors_run_queries() {
+    let ctx = standalone().await.unwrap();
+    check(&ctx, GENERATORS, false).await;
+    check(&ctx, PIVOT, true).await;
 }

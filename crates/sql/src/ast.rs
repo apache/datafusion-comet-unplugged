@@ -673,8 +673,14 @@ pub enum TableFactor {
         table: Box<TableWithJoins>,
         alias: Option<TableAlias>,
     },
-    Pivot(Box<Pivot>),
-    Unpivot(Box<Unpivot>),
+    Pivot {
+        table: Box<TableFactor>,
+        pivot: Box<Pivot>,
+    },
+    Unpivot {
+        table: Box<TableFactor>,
+        unpivot: Box<Unpivot>,
+    },
     Extension(ExtensionNode),
 }
 
@@ -695,10 +701,9 @@ pub enum TableSample {
     Bucket { numerator: u64, denominator: u64 },
 }
 
-/// `table PIVOT (aggregates FOR columns IN (values)) [alias]`
+/// `PIVOT (aggregates FOR columns IN (values)) [alias]`
 #[derive(Debug, Clone, PartialEq)]
 pub struct Pivot {
-    pub table: TableFactor,
     pub aggregates: Vec<(Expr, Option<Ident>)>,
     /// One column, or several written in parentheses.
     pub columns: Vec<ObjectName>,
@@ -706,10 +711,9 @@ pub struct Pivot {
     pub alias: Option<TableAlias>,
 }
 
-/// `table UNPIVOT [INCLUDE NULLS | EXCLUDE NULLS] (value FOR name IN (...))`
+/// `UNPIVOT [INCLUDE NULLS | EXCLUDE NULLS] (value FOR name IN (...))`
 #[derive(Debug, Clone, PartialEq)]
 pub struct Unpivot {
-    pub table: TableFactor,
     /// `None` when neither `INCLUDE NULLS` nor `EXCLUDE NULLS` is written.
     pub include_nulls: Option<bool>,
     /// The value column, or several in parentheses.
@@ -739,6 +743,8 @@ pub enum PipeOperator {
         group_by: Vec<SelectItem>,
     },
     Join(Join),
+    Pivot(Box<Pivot>),
+    Unpivot(Box<Unpivot>),
     SetOperation {
         op: SetOperator,
         quantifier: SetQuantifier,

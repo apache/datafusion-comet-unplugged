@@ -522,6 +522,10 @@ impl Planner {
             .relation(required(&a.input, "aggregate input")?)
             .await?;
         let schema = Arc::clone(input.schema());
+        let pivot = a
+            .pivot
+            .as_ref()
+            .filter(|_| a.group_type == GroupType::Pivot as i32);
         let exprs = a
             .grouping_expressions
             .iter()
@@ -536,7 +540,12 @@ impl Planner {
             GroupType::Groupby | GroupType::Unspecified => groups,
             GroupType::Rollup => vec![Expr::GroupingSet(GroupingSet::Rollup(groups))],
             GroupType::Cube => vec![Expr::GroupingSet(GroupingSet::Cube(groups))],
-            GroupType::Pivot => return not_impl("pivot"),
+            GroupType::Pivot => {
+                let pivot = required(&pivot, "pivot")?;
+                return self
+                    .pivot(input, groups, pivot, &a.aggregate_expressions)
+                    .await;
+            }
             GroupType::GroupingSets => return not_impl("grouping sets"),
         };
         let aggs = a
@@ -1226,7 +1235,7 @@ pub(super) fn find_column(schema: &DFSchema, parts: &[String]) -> Result<Column>
     }
 }
 
-fn literal(l: &pe::Literal) -> Result<ScalarValue> {
+pub(super) fn literal(l: &pe::Literal) -> Result<ScalarValue> {
     use pe::literal::LiteralType as L;
     let Some(t) = &l.literal_type else {
         return plan_err("literal without a type");

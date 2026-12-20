@@ -511,9 +511,15 @@ impl Parser<'_> {
             };
             loop {
                 factor = if p.at_keyword("PIVOT") && p.peek_nth(1).is_op("(") {
-                    TableFactor::Pivot(Box::new(p.parse_pivot(factor)?))
+                    TableFactor::Pivot {
+                        table: Box::new(factor),
+                        pivot: Box::new(p.parse_pivot()?),
+                    }
                 } else if p.at_keyword("UNPIVOT") {
-                    TableFactor::Unpivot(Box::new(p.parse_unpivot(factor)?))
+                    TableFactor::Unpivot {
+                        table: Box::new(factor),
+                        unpivot: Box::new(p.parse_unpivot()?),
+                    }
                 } else {
                     return Ok(factor);
                 };
@@ -665,7 +671,7 @@ impl Parser<'_> {
         }))
     }
 
-    fn parse_pivot(&mut self, table: TableFactor) -> PResult<Pivot> {
+    fn parse_pivot(&mut self) -> PResult<Pivot> {
         self.expect_keyword("PIVOT")?;
         self.expect_op("(")?;
         let aggregates = self.parse_comma_separated(Parser::parse_expr_with_alias)?;
@@ -680,7 +686,6 @@ impl Parser<'_> {
         self.expect_op(")")?;
         let alias = self.parse_table_alias()?;
         Ok(Pivot {
-            table,
             aggregates,
             columns,
             values,
@@ -688,7 +693,7 @@ impl Parser<'_> {
         })
     }
 
-    fn parse_unpivot(&mut self, table: TableFactor) -> PResult<Unpivot> {
+    fn parse_unpivot(&mut self) -> PResult<Unpivot> {
         self.expect_keyword("UNPIVOT")?;
         let include_nulls = if self.eat_keywords(&["INCLUDE", "NULLS"]) {
             Some(true)
@@ -722,7 +727,6 @@ impl Parser<'_> {
         self.expect_op(")")?;
         let alias = self.parse_table_alias()?;
         Ok(Unpivot {
-            table,
             include_nulls,
             value_columns,
             name_column,
@@ -786,6 +790,12 @@ impl Parser<'_> {
             return Ok(PipeOperator::OrderBy(
                 self.parse_comma_separated(Parser::parse_order_by_expr)?,
             ));
+        }
+        if self.at_keyword("PIVOT") {
+            return Ok(PipeOperator::Pivot(Box::new(self.parse_pivot()?)));
+        }
+        if self.at_keyword("UNPIVOT") {
+            return Ok(PipeOperator::Unpivot(Box::new(self.parse_unpivot()?)));
         }
         if self.eat_keyword("AGGREGATE") {
             let aggregates = if self.at_keywords(&["GROUP", "BY"]) {

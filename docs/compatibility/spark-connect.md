@@ -30,7 +30,8 @@ what the statuses mean.
 | `select`, `filter`, `withColumn` | Same as Spark |  |
 | `groupBy`, `agg` | Same as Spark |  |
 | `rollup`, `cube` | Same as Spark |  |
-| `groupBy().pivot` | Fails | Spark Connect: pivot is not supported |
+| `groupBy().pivot` | Same as Spark |  |
+| `groupBy().pivot` that finds the values | Same as Spark |  |
 | `join` | Same as Spark |  |
 | `lateralJoin` | Fails | Physical plan does not support logical expression OuterReferenceColumn(Field { name: "xs", data\_type: List(Field { name: "element", data\_... |
 | `union`, `unionByName` | Same as Spark |  |

@@ -155,7 +155,11 @@ impl Visitor<'_> {
             }
             PipeOperator::Join(join) => self.join(join),
             PipeOperator::SetOperation { query, .. } => self.query(query),
-            PipeOperator::Drop(_) | PipeOperator::As(_) | PipeOperator::Limit { .. } => {}
+            PipeOperator::Drop(_)
+            | PipeOperator::As(_)
+            | PipeOperator::Pivot(_)
+            | PipeOperator::Unpivot(_)
+            | PipeOperator::Limit { .. } => {}
         }
     }
 
@@ -255,8 +259,9 @@ impl Visitor<'_> {
             TableFactor::Function { args, .. } => self.function_args(args),
             TableFactor::Values(values) => self.values(values),
             TableFactor::NestedJoin { table, .. } => self.table_with_joins(table),
-            TableFactor::Pivot(pivot) => self.table_factor(&pivot.table),
-            TableFactor::Unpivot(unpivot) => self.table_factor(&unpivot.table),
+            TableFactor::Pivot { table, .. } | TableFactor::Unpivot { table, .. } => {
+                self.table_factor(table)
+            }
             TableFactor::Extension(node) => self.extension(node),
         }
     }

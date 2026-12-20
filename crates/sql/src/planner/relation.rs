@@ -209,8 +209,14 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 let plan = self.plan_table_with_joins(table, ctx)?;
                 self.apply_table_alias(plan, alias.as_ref())
             }
-            TableFactor::Pivot(_) => not_impl_err!("PIVOT is not supported"),
-            TableFactor::Unpivot(_) => not_impl_err!("UNPIVOT is not supported"),
+            TableFactor::Pivot { table, pivot } => {
+                let plan = self.plan_table_factor(table, ctx)?;
+                self.plan_pivot(plan, pivot, ctx)
+            }
+            TableFactor::Unpivot { table, unpivot } => {
+                let plan = self.plan_table_factor(table, ctx)?;
+                self.plan_unpivot(plan, unpivot, ctx)
+            }
             TableFactor::Extension(node) => {
                 let planned = self
                     .with_extension_context(ctx, |ext, p| ext.plan_relation(node, p))?;
