@@ -61,6 +61,14 @@ async fn executors_run_functions() {
         ("max(try_add(2147483645, a))", "2147483647"),
         ("max(size(map_concat(map(a, 1), map(-a, 2))))", "2"),
         ("max(mask(concat('A', a)))", "Xn"),
+        ("max_by(a, -a)", "1"),
+        ("percentile(a, 0.75)", "2.5"),
+        ("count_if(a > 1)", "2"),
+        ("mode(a % 2)", "1"),
+        ("round(skewness(a * a), 3)", "0.295"),
+        ("last(a, true) - first(a)", "2"),
+        ("sum(a)", "6"),
+        ("sum(a + 9223372036854775803)", "ERROR"),
         (
             "max(make_timestamp(1970 + a, 1, 1, 0, 0, 0))",
             "1973-01-01T00:00:00Z",
@@ -106,5 +114,18 @@ async fn lambda_functions_survive_the_optimizer() {
         ("s FROM t WHERE exists(xs, x -> x > id + 0 AND x = 3)", "b"),
     ] {
         assert_eq!(evaluate(&ctx, query).await, answer, "{query}");
+    }
+}
+
+/// Without ANSI mode, a sum wraps.
+#[tokio::test]
+async fn sums_wrap_without_ansi_mode() {
+    let mut config = spark_session_config();
+    config.options_mut().execution.enable_ansi_mode = false;
+    let ctx = SessionContext::new_with_state(spark_session_state(config).unwrap());
+    let values = "FROM VALUES (9223372036854775807L), (1L) t(a)";
+    for sum in ["sum(a)", "sum(a) OVER ()"] {
+        let sql = format!("{sum} {values}");
+        assert_eq!(evaluate(&ctx, &sql).await, "-9223372036854775808", "{sum}");
     }
 }

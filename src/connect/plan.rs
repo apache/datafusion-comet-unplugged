@@ -20,10 +20,10 @@ use datafusion::common::{Column, DFSchema, DFSchemaRef, JoinType, ScalarValue, T
 use datafusion::error::{DataFusionError, Result};
 use datafusion::execution::SessionState;
 use datafusion::functions::core::expr_fn::{coalesce, get_field};
-use datafusion::logical_expr::expr::{
-    AggregateFunction, AggregateFunctionParams, NullTreatment, ScalarFunction,
+use datafusion::logical_expr::expr::{AggregateFunction, NullTreatment, ScalarFunction};
+use datafusion::logical_expr::planner::{
+    PlannerResult, RawAggregateExpr, RawBinaryExpr, RawFieldAccessExpr,
 };
-use datafusion::logical_expr::planner::{PlannerResult, RawBinaryExpr, RawFieldAccessExpr};
 use datafusion::logical_expr::{
     binary_expr, cast, lit, try_cast, Aggregate, Case, EmptyRelation, Expr, ExprSchemable,
     GetFieldAccess, GroupingSet, Like, LogicalPlan, LogicalPlanBuilder, Operator, SortExpr,
@@ -993,16 +993,28 @@ impl Planner {
             .get(name)
             .cloned()
             .ok_or_else(|| DataFusionError::Plan(format!("no {name} function")))?;
-        Ok(Expr::AggregateFunction(AggregateFunction {
+        let mut raw = RawAggregateExpr {
             func,
-            params: AggregateFunctionParams {
-                args,
-                distinct,
-                filter: None,
-                order_by: vec![],
-                null_treatment,
-            },
-        }))
+            args,
+            distinct,
+            filter: None,
+            order_by: vec![],
+            null_treatment,
+        };
+        for planner in self.state.expr_planners() {
+            match planner.plan_aggregate(raw)? {
+                PlannerResult::Planned(e) => return Ok(e),
+                PlannerResult::Original(original) => raw = original,
+            }
+        }
+        Ok(Expr::AggregateFunction(AggregateFunction::new_udf(
+            raw.func,
+            raw.args,
+            raw.distinct,
+            raw.filter,
+            raw.order_by,
+            raw.null_treatment,
+        )))
     }
 
     /// Plans a binary operator the way the session plans it in SQL, so that `/` is Spark's

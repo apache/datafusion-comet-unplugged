@@ -921,6 +921,7 @@ dependencies = [
  "clap",
  "comet-unplugged-functions",
  "datafusion",
+ "datafusion-functions-aggregate-common",
  "datafusion-spark",
  "datafusion-spark-sql",
  "fancy-regex",

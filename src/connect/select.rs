@@ -11,6 +11,7 @@ use datafusion::error::{DataFusionError, Result};
 use datafusion::logical_expr::expr::{
     WindowFunction, WindowFunctionDefinition, WindowFunctionParams,
 };
+use datafusion::logical_expr::planner::{PlannerResult, RawWindowExpr};
 use datafusion::logical_expr::{
     lit, Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, WindowFrame, WindowFrameBound,
     WindowFrameUnits,
@@ -255,16 +256,32 @@ impl Planner {
                 window_frame(frame, key_type.as_ref())?
             }
         };
+        let mut raw = RawWindowExpr {
+            func_def: fun,
+            args,
+            partition_by,
+            order_by,
+            window_frame,
+            filter: None,
+            null_treatment: None,
+            distinct,
+        };
+        for planner in self.state.expr_planners() {
+            match planner.plan_window(raw)? {
+                PlannerResult::Planned(e) => return Ok(e),
+                PlannerResult::Original(original) => raw = original,
+            }
+        }
         Ok(Expr::from(WindowFunction {
-            fun,
+            fun: raw.func_def,
             params: WindowFunctionParams {
-                args,
-                partition_by,
-                order_by,
-                window_frame,
-                filter: None,
-                null_treatment: None,
-                distinct,
+                args: raw.args,
+                partition_by: raw.partition_by,
+                order_by: raw.order_by,
+                window_frame: raw.window_frame,
+                filter: raw.filter,
+                null_treatment: raw.null_treatment,
+                distinct: raw.distinct,
             },
         }))
     }

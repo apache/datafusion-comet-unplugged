@@ -9,19 +9,19 @@
    1
   ],
   "expressions/aggregate/aggregate_filter.sql": [
-   10,
+   12,
    12
   ],
   "expressions/aggregate/any.sql": [
-   0,
+   6,
    6
   ],
   "expressions/aggregate/any_value.sql": [
-   0,
+   5,
    8
   ],
   "expressions/aggregate/approx_count_distinct.sql": [
-   0,
+   3,
    14
   ],
   "expressions/aggregate/approx_count_distinct_collation.sql": [
@@ -29,23 +29,23 @@
    2
   ],
   "expressions/aggregate/approx_count_distinct_timezone.sql": [
-   0,
+   2,
    2
   ],
   "expressions/aggregate/approx_percentile.sql": [
-   0,
+   14,
    15
   ],
   "expressions/aggregate/approx_percentile_nan.sql": [
-   0,
+   1,
    5
   ],
   "expressions/aggregate/avg.sql": [
-   11,
+   20,
    22
   ],
   "expressions/aggregate/avg_ansi.sql": [
-   0,
+   3,
    5
   ],
   "expressions/aggregate/bit_agg.sql": [
@@ -81,15 +81,15 @@
    2
   ],
   "expressions/aggregate/first_last.sql": [
-   0,
+   20,
    45
   ],
   "expressions/aggregate/global_empty_aggregate.sql": [
-   7,
+   9,
    10
   ],
   "expressions/aggregate/grouping.sql": [
-   0,
+   9,
    9
   ],
   "expressions/aggregate/hll_sketch_agg.sql": [
@@ -97,15 +97,15 @@
    7
   ],
   "expressions/aggregate/listagg.sql": [
-   11,
+   14,
    18
   ],
   "expressions/aggregate/max_by.sql": [
-   0,
+   23,
    23
   ],
   "expressions/aggregate/min_by.sql": [
-   0,
+   23,
    23
   ],
   "expressions/aggregate/min_max.sql": [
@@ -141,39 +141,39 @@
    3
   ],
   "expressions/aggregate/mode.sql": [
-   0,
+   15,
    16
   ],
   "expressions/aggregate/mode_within_group.sql": [
-   0,
+   6,
    6
   ],
   "expressions/aggregate/partial_merge.sql": [
-   31,
+   35,
    45
   ],
   "expressions/aggregate/partial_merge_first_last.sql": [
-   0,
+   1,
    1
   ],
   "expressions/aggregate/percentile.sql": [
-   2,
+   16,
    16
   ],
   "expressions/aggregate/percentile_partials.sql": [
-   0,
+   2,
    2
   ],
   "expressions/aggregate/percentile_within_group.sql": [
-   3,
+   4,
    4
   ],
   "expressions/aggregate/percentile_zero_tie.sql": [
-   0,
+   3,
    5
   ],
   "expressions/aggregate/regr.sql": [
-   25,
+   29,
    36
   ],
   "expressions/aggregate/sort_aggregate.sql": [
@@ -189,11 +189,11 @@
    2
   ],
   "expressions/aggregate/sum.sql": [
-   2,
+   3,
    3
   ],
   "expressions/aggregate/variance.sql": [
-   0,
+   2,
    2
   ],
   "expressions/array/aggregate.sql": [
@@ -1733,7 +1733,7 @@
    2
   ],
   "expressions/math/nan_divisor.sql": [
-   4,
+   5,
    5
   ],
   "expressions/math/nanvl.sql": [
@@ -2385,11 +2385,11 @@
    1
   ],
   "float_semantics/aggregates.sql": [
-   2,
+   4,
    22
   ],
   "float_semantics/aggregates_mode.sql": [
-   0,
+   2,
    2
   ],
   "float_semantics/comparison.sql": [
@@ -2489,11 +2489,11 @@
    19
   ],
   "windows/sliding_integer_sum.sql": [
-   5,
+   11,
    12
   ],
   "windows/window_functions.sql": [
-   36,
+   49,
    57
   ],
   "windows/window_group_limit_collation.sql": [
@@ -2505,11 +2505,11 @@
    10
   ],
   "windows/window_group_limit_edge.sql": [
-   8,
+   9,
    9
   ],
   "windows/window_group_limit_rank.sql": [
-   23,
+   25,
    25
   ],
   "windows/window_group_limit_rank_dense_rank.sql": [
@@ -2655,10 +2655,10 @@
   "sql/Statements/`SHOW TABLES`": "fails",
   "sql/Window functions/Named `WINDOW`": "same",
   "sql/Window functions/`IGNORE NULLS`": "same",
-  "sql/Window functions/`PARTITION BY`, `ORDER BY`": "type",
+  "sql/Window functions/`PARTITION BY`, `ORDER BY`": "same",
   "sql/Window functions/`RANGE` frame": "same",
   "sql/Window functions/`ROWS` frame": "same",
-  "sql/Window functions/`avg` over a sliding frame": "fails",
+  "sql/Window functions/`avg` over a sliding frame": "same",
   "types/ANSI mode/Array index out of bounds is an error": "same",
   "types/ANSI mode/Division by zero is an error": "same",
   "types/ANSI mode/Integer overflow is an error": "same",
@@ -2727,10 +2727,10 @@
   "aes_encrypt": "missing",
   "aggregate": "same",
   "and": "same",
-  "any": "missing",
-  "any_value": "partly",
-  "approx_count_distinct": "type",
-  "approx_percentile": "missing",
+  "any": "same",
+  "any_value": "same",
+  "approx_count_distinct": "same",
+  "approx_percentile": "partly",
   "approx_top_k": "missing",
   "approx_top_k_accumulate": "fails",
   "approx_top_k_combine": "fails",
@@ -2775,12 +2775,12 @@
   "bit_length": "partly",
   "bit_or": "same",
   "bit_xor": "same",
-  "bitmap_and_agg": "missing",
+  "bitmap_and_agg": "same",
   "bitmap_bit_position": "same",
   "bitmap_bucket_number": "same",
-  "bitmap_construct_agg": "missing",
+  "bitmap_construct_agg": "same",
   "bitmap_count": "same",
-  "bitmap_or_agg": "missing",
+  "bitmap_or_agg": "same",
   "bool_and": "same",
   "bool_or": "same",
   "boolean": "same",
@@ -2811,7 +2811,7 @@
   "cosh": "same",
   "cot": "same",
   "count": "same",
-  "count_if": "missing",
+  "count_if": "same",
   "count_min_sketch": "missing",
   "covar_pop": "same",
   "covar_samp": "same",
@@ -2855,7 +2855,7 @@
   "encode": "same",
   "endswith": "partly",
   "equal_null": "same",
-  "every": "missing",
+  "every": "same",
   "exists": "same",
   "exp": "same",
   "explode": "partly",
@@ -2865,8 +2865,8 @@
   "factorial": "same",
   "filter": "same",
   "find_in_set": "same",
-  "first": "missing",
-  "first_value": "partly",
+  "first": "same",
+  "first_value": "same",
   "flatten": "same",
   "float": "same",
   "floor": "partly",
@@ -2882,11 +2882,11 @@
   "get_json_object": "same",
   "getbit": "same",
   "greatest": "same",
-  "grouping": "type",
-  "grouping_id": "missing",
+  "grouping": "same",
+  "grouping_id": "same",
   "hash": "same",
   "hex": "same",
-  "histogram_numeric": "missing",
+  "histogram_numeric": "same",
   "hll_sketch_agg": "fails",
   "hll_sketch_estimate": "missing",
   "hll_union": "fails",
@@ -2932,11 +2932,11 @@
   "kll_sketch_to_string_bigint": "missing",
   "kll_sketch_to_string_double": "missing",
   "kll_sketch_to_string_float": "missing",
-  "kurtosis": "missing",
+  "kurtosis": "same",
   "lag": "same",
-  "last": "missing",
+  "last": "same",
   "last_day": "same",
-  "last_value": "partly",
+  "last_value": "same",
   "lcase": "same",
   "lead": "same",
   "least": "same",
@@ -2978,15 +2978,15 @@
   "map_zip_with": "same",
   "mask": "same",
   "max": "same",
-  "max_by": "missing",
+  "max_by": "same",
   "md5": "same",
   "mean": "same",
   "median": "partly",
   "min": "same",
-  "min_by": "missing",
+  "min_by": "same",
   "minute": "partly",
   "mod": "partly",
-  "mode": "missing",
+  "mode": "partly",
   "monotonically_increasing_id": "missing",
   "month": "same",
   "monthname": "same",
@@ -2998,7 +2998,7 @@
   "not": "same",
   "now": "same",
   "nth_value": "same",
-  "ntile": "type",
+  "ntile": "same",
   "nullif": "same",
   "nullifzero": "same",
   "nvl": "same",
@@ -3009,10 +3009,10 @@
   "parse_json": "missing",
   "parse_url": "same",
   "percent_rank": "fails",
-  "percentile": "missing",
-  "percentile_approx": "missing",
+  "percentile": "partly",
+  "percentile_approx": "partly",
   "percentile_cont": "partly",
-  "percentile_disc": "missing",
+  "percentile_disc": "partly",
   "pi": "same",
   "pmod": "same",
   "posexplode": "partly",
@@ -3044,7 +3044,7 @@
   "regexp_substr": "same",
   "regr_avgx": "same",
   "regr_avgy": "same",
-  "regr_count": "type",
+  "regr_count": "same",
   "regr_intercept": "same",
   "regr_r2": "same",
   "regr_slope": "same",
@@ -3058,7 +3058,7 @@
   "rint": "same",
   "rlike": "same",
   "round": "type",
-  "row_number": "type",
+  "row_number": "same",
   "rpad": "partly",
   "rtrim": "same",
   "schema_of_csv": "missing",
@@ -3084,10 +3084,10 @@
   "sin": "same",
   "sinh": "same",
   "size": "same",
-  "skewness": "missing",
+  "skewness": "same",
   "slice": "same",
   "smallint": "same",
-  "some": "missing",
+  "some": "same",
   "sort_array": "same",
   "soundex": "same",
   "space": "same",
@@ -3098,7 +3098,7 @@
   "sqrt": "same",
   "stack": "fails",
   "startswith": "partly",
-  "std": "missing",
+  "std": "same",
   "stddev": "same",
   "stddev_pop": "same",
   "stddev_samp": "same",
@@ -3150,7 +3150,7 @@
   "trunc": "same",
   "try_add": "partly",
   "try_aes_decrypt": "missing",
-  "try_avg": "missing",
+  "try_avg": "partly",
   "try_divide": "partly",
   "try_element_at": "same",
   "try_make_interval": "missing",
@@ -3190,7 +3190,7 @@
   "validate_utf8": "same",
   "var_pop": "same",
   "var_samp": "same",
-  "variance": "missing",
+  "variance": "same",
   "variant_explode": "fails",
   "variant_explode_outer": "fails",
   "variant_get": "missing",
