@@ -37,6 +37,7 @@ use super::coercion::{
 use super::using::{QualifiedField, is_internal, visible_fields};
 use super::utils::{Lookup, column_expr, lookup_column};
 use super::{PlannerContext, SparkSqlPlanner, literal};
+use crate::ast::IntervalUnit;
 use crate::ast::{
     self, BinaryOp, CastKind, FrameBound, FunctionArg, Ident, IsTest, LikePattern,
     LikeQuantifier, Literal, TrimSide, UnaryOp, WindowRef,
@@ -120,7 +121,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 let data_type = self.convert_data_type(data_type)?;
                 Ok(cast(lit(value.clone()), data_type))
             }
-            ast::Expr::Interval(interval) => Ok(lit(literal::interval(interval)?)),
+            ast::Expr::Interval(interval) => literal::interval_expr(interval, false),
             ast::Expr::Parameter(parameter) => {
                 let id = match parameter {
                     ast::Parameter::Positional(index) => format!("${}", index + 1),
@@ -300,6 +301,18 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 expr,
                 data_type,
             } => {
+                if let ast::DataType::Interval { from, to } = data_type
+                    && let Some(interval) = self.cast_to_interval(
+                        kind,
+                        expr,
+                        *from,
+                        to.unwrap_or(*from),
+                        schema,
+                        ctx,
+                    )?
+                {
+                    return Ok(interval);
+                }
                 let expr = self.plan_expr_inner(expr, schema, ctx)?;
                 let data_type = self.convert_data_type(data_type)?;
                 Ok(match kind {
@@ -462,7 +475,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     return self.plan_literal(literal, true);
                 }
                 if let ast::Expr::Interval(interval) = expr {
-                    return Ok(lit(negate_scalar(literal::interval(interval)?)?));
+                    return literal::interval_expr(interval, true);
                 }
                 let arg = self.plan_expr_inner(expr, schema, ctx)?;
                 // Spark's function checks for overflow in ANSI mode.
@@ -605,6 +618,57 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
 
     /// Offers arithmetic to the session's `ExprPlanner`s, as DataFusion's SQL
     /// planner does, so that they can plan it with Spark's functions.
+    /// Casts a string or a number to an interval of days, hours, minutes or seconds. Arrow would
+    /// take it as a number of microseconds.
+    fn cast_to_interval(
+        &self,
+        kind: &CastKind,
+        expr: &ast::Expr,
+        from: IntervalUnit,
+        to: IntervalUnit,
+        schema: &DFSchema,
+        ctx: &mut PlannerContext,
+    ) -> Result<Option<Expr>> {
+        use IntervalUnit::{Month, Second, Year};
+        if matches!(from, Year | Month) {
+            return Ok(None);
+        }
+        let value = self.plan_expr_inner(expr, schema, ctx)?;
+        let data_type = value.get_type(schema)?;
+        if matches!(data_type, DataType::Null | DataType::Duration(_)) {
+            return Ok(None);
+        }
+        let tolerant = matches!(kind, CastKind::TryCast);
+        if matches!(value, Expr::Literal(..)) && data_type.is_string() {
+            let value = Box::new(expr.clone());
+            let interval = match from == to {
+                true => ast::Interval::Units(vec![(*value, from)]),
+                false => ast::Interval::Range { value, from, to },
+            };
+            return match literal::interval_expr(&interval, false) {
+                Err(_) if tolerant => {
+                    Ok(Some(lit(ScalarValue::DurationMicrosecond(None))))
+                }
+                interval => interval.map(Some),
+            };
+        }
+        let whole = data_type.is_integer() || from == Second && data_type.is_numeric();
+        if whole && from == to && !tolerant {
+            let one = Literal::Number("1".to_string(), None);
+            let one = ast::Interval::Units(vec![(ast::Expr::Literal(one), from)]);
+            let one = literal::interval_expr(&one, false)?;
+            let product = self.plan_arithmetic(one, BinaryOp::Multiply, value, schema)?;
+            if let PlannerResult::Planned(interval) = product {
+                return Ok(Some(interval));
+            }
+        }
+        not_impl_err!(
+            "a cast of {data_type} to INTERVAL {} TO {}",
+            from.as_str(),
+            to.as_str()
+        )
+    }
+
     fn plan_arithmetic(
         &self,
         left: Expr,
@@ -627,6 +691,13 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         let [left, right]: [Expr; 2] = widen_decimal_float(vec![left, right], schema)
             .try_into()
             .expect("two operands");
+        let (left, right) = match op {
+            BinaryOperator::Plus | BinaryOperator::Minus => {
+                let zone = self.session_time_zone();
+                literal::dates_with_hours(left, right, schema, zone)?
+            }
+            _ => (left, right),
+        };
         let mut raw = RawBinaryExpr { op, left, right };
         for planner in self.context.get_expr_planners() {
             match planner.plan_binary_op(raw, schema)? {
@@ -1836,7 +1907,7 @@ fn resolve_names(
     }
 }
 
-fn negate_scalar(value: ScalarValue) -> Result<ScalarValue> {
+pub(super) fn negate_scalar(value: ScalarValue) -> Result<ScalarValue> {
     Ok(match value {
         ScalarValue::IntervalYearMonth(Some(v)) => {
             ScalarValue::IntervalYearMonth(Some(-v))

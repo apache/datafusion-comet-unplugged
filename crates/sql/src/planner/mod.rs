@@ -54,6 +54,7 @@ use datafusion_expr::{Expr, LogicalPlan};
 
 use crate::ast::{self, ExtensionNode, Ident, ObjectName, Query, Statement, TableFactor};
 
+pub use literal::dates_with_hours;
 pub use pivot::{PivotClause, PivotValue, UnpivotClause};
 pub use resolve::{resolve_table_references, resolve_table_references_with};
 
