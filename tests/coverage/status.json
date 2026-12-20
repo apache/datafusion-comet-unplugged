@@ -825,7 +825,7 @@
    3
   ],
   "expressions/datetime/calendar_interval.sql": [
-   2,
+   3,
    5
   ],
   "expressions/datetime/convert_timestamp_labels.sql": [
@@ -977,19 +977,19 @@
    7
   ],
   "expressions/datetime/make_interval.sql": [
-   0,
+   3,
    6
   ],
   "expressions/datetime/make_interval_ansi.sql": [
-   1,
+   2,
    4
   ],
   "expressions/datetime/make_interval_dispatch.sql": [
-   0,
+   1,
    1
   ],
   "expressions/datetime/make_interval_dispatch_ansi.sql": [
-   0,
+   1,
    3
   ],
   "expressions/datetime/make_time.sql": [
@@ -1385,15 +1385,15 @@
    6
   ],
   "expressions/json/json_array_length_default.sql": [
-   2,
+   3,
    3
   ],
   "expressions/json/json_object_keys.sql": [
-   0,
+   1,
    1
   ],
   "expressions/json/schema_of_json.sql": [
-   0,
+   1,
    1
   ],
   "expressions/map/create_map.sql": [
@@ -1785,15 +1785,15 @@
    1
   ],
   "expressions/math/routing_intervals_disabled.sql": [
-   2,
+   3,
    3
   ],
   "expressions/math/routing_intervals_enabled.sql": [
-   2,
+   3,
    3
   ],
   "expressions/math/routing_intervals_opt_in.sql": [
-   2,
+   3,
    3
   ],
   "expressions/math/sec.sql": [
@@ -2325,7 +2325,7 @@
    4
   ],
   "expressions/struct/from_json_duplicate_fields.sql": [
-   0,
+   2,
    4
   ],
   "expressions/struct/get_struct_field.sql": [
@@ -2333,11 +2333,11 @@
    3
   ],
   "expressions/struct/json_to_structs.sql": [
-   0,
+   2,
    2
   ],
   "expressions/struct/structs_to_json.sql": [
-   2,
+   15,
    15
   ],
   "expressions/url/parse_url.sql": [
@@ -2541,6 +2541,7 @@
   "spark-connect/DataFrame/`distinct`, `dropDuplicates`": "same",
   "spark-connect/DataFrame/`explain`": "same",
   "spark-connect/DataFrame/`fillna`, `dropna`, `replace`": "fails",
+  "spark-connect/DataFrame/`from_json` with a `StructType`": "same",
   "spark-connect/DataFrame/`groupBy().pivot`": "same",
   "spark-connect/DataFrame/`groupBy().pivot` that finds the values": "same",
   "spark-connect/DataFrame/`groupBy`, `agg`": "same",
@@ -2878,7 +2879,7 @@
   "format_number": "same",
   "format_string": "same",
   "from_csv": "same",
-  "from_json": "missing",
+  "from_json": "same",
   "from_unixtime": "same",
   "from_utc_timestamp": "type",
   "from_xml": "missing",
@@ -2916,8 +2917,8 @@
   "isnull": "same",
   "java_method": "missing",
   "json_array_length": "same",
-  "json_object_keys": "missing",
-  "json_tuple": "wrong",
+  "json_object_keys": "same",
+  "json_tuple": "same",
   "kll_sketch_agg_bigint": "fails",
   "kll_sketch_agg_double": "fails",
   "kll_sketch_agg_float": "fails",
@@ -2963,7 +2964,7 @@
   "luhn_check": "same",
   "make_date": "same",
   "make_dt_interval": "same",
-  "make_interval": "partly",
+  "make_interval": "same",
   "make_time": "fails",
   "make_timestamp": "partly",
   "make_timestamp_ltz": "partly",
@@ -3066,7 +3067,7 @@
   "rpad": "partly",
   "rtrim": "same",
   "schema_of_csv": "same",
-  "schema_of_json": "missing",
+  "schema_of_json": "same",
   "schema_of_variant": "missing",
   "schema_of_variant_agg": "missing",
   "schema_of_xml": "missing",

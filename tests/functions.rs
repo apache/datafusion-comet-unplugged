@@ -87,6 +87,14 @@ async fn executors_run_functions() {
             "sum(from_csv(concat(a, ',x'), 'n INT, s STRING').n)",
             "6",
         ),
+        (
+            "sum(from_json(to_json(named_struct('n', a)), 'n INT').n)",
+            "6",
+        ),
+        (
+            "max(json_array_length(to_json(array(a, a))) + size(json_object_keys('{\"a\":1}')))",
+            "3",
+        ),
         ("sum(a + 9223372036854775803)", "ERROR"),
         (
             "max(make_timestamp(1970 + a, 1, 1, 0, 0, 0))",

@@ -19,8 +19,9 @@ use datafusion::arrow::array::{
 use datafusion::arrow::compute::{cast as arrow_cast, cast_with_options, CastOptions};
 use datafusion::arrow::datatypes::{
     ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, DurationMicrosecondType, Field,
-    FieldRef, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalUnit,
-    IntervalYearMonthType, TimeUnit, TimestampMicrosecondType,
+    FieldRef, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type,
+    IntervalMonthDayNano, IntervalMonthDayNanoType, IntervalUnit, IntervalYearMonthType, TimeUnit,
+    TimestampMicrosecondType,
 };
 use datafusion::common::config::ConfigOptions;
 use datafusion::common::tree_node::{Transformed, TreeNode};
@@ -173,7 +174,8 @@ fn is_ours(from: &DataType, to: &DataType) -> bool {
         (Decimal128(..), t) => {
             is_integer(t) || matches!(t, Boolean | Date32 | Binary) || is_micros(t) || t.is_string()
         }
-        (Duration(TimeUnit::Microsecond) | Interval(IntervalUnit::YearMonth), t) => t.is_string(),
+        (Duration(TimeUnit::Microsecond), t) => t.is_string(),
+        (Interval(IntervalUnit::YearMonth | IntervalUnit::MonthDayNano), t) => t.is_string(),
         (Boolean, t) => matches!(t, Decimal128(..) | Date32 | Binary) || is_micros(t),
         (Date32, t) => is_number(t) || matches!(t, Boolean | Binary) || t.is_string(),
         (Timestamp(TimeUnit::Microsecond, Some(_)), Timestamp(TimeUnit::Microsecond, None)) => true,
@@ -235,12 +237,12 @@ impl ScalarUDFImpl for SparkCast {
 }
 
 /// Why a value cannot be cast.
-enum Invalid {
+pub(crate) enum Invalid {
     Malformed,
     Overflow,
 }
 
-type Converted<T> = std::result::Result<T, Invalid>;
+pub(crate) type Converted<T> = std::result::Result<T, Invalid>;
 
 /// Writes the value of a row, which is not NULL.
 type Writer<'a> = Box<dyn Fn(usize, &mut String) -> Result<()> + 'a>;
@@ -572,6 +574,10 @@ impl Caster<'_> {
                 let values = from.as_primitive::<DurationMicrosecondType>();
                 Box::new(move |row, out| write_day_time_interval(values.value(row), out))
             }
+            Interval(IntervalUnit::MonthDayNano) => {
+                let values = from.as_primitive::<IntervalMonthDayNanoType>();
+                Box::new(|row, out| write_calendar_interval(values.value(row), out))
+            }
             Interval(IntervalUnit::YearMonth) => {
                 let values = from.as_primitive::<IntervalYearMonthType>();
                 Box::new(move |row, out| {
@@ -888,7 +894,7 @@ fn parse_boolean(text: &str) -> Converted<bool> {
 }
 
 /// A number with an optional exponent, rounded half up to `scale`.
-fn parse_decimal(text: &str, precision: u8, scale: i8) -> Converted<i128> {
+pub(crate) fn parse_decimal(text: &str, precision: u8, scale: i8) -> Converted<i128> {
     let mut ascii = String::new();
     let mut text = trim(text);
     if !text.is_ascii() {
@@ -980,7 +986,7 @@ fn year_month_day(text: &str, sign: i32, year_digits: usize) -> Option<NaiveDate
 }
 
 /// What follows a space or a `T` after a whole date does not matter.
-fn parse_date(text: &str) -> Option<NaiveDate> {
+pub(crate) fn parse_date(text: &str) -> Option<NaiveDate> {
     let (sign, text) = year_sign(trim(text));
     let date = match text.split_once([' ', 'T']) {
         Some((date, _)) if date.matches('-').count() == 2 => date,
@@ -993,7 +999,7 @@ fn parse_date(text: &str) -> Option<NaiveDate> {
 /// `yyyy[-[m]m[-[d]d[( |T)[h]h[:[m]m[:[s]s[.fraction][zone]]]]]]`, where a time alone is one of today.
 /// Without a `zone` the result is that of a `timestamp_ntz`, which ignores the one in the text and
 /// needs a date.
-fn parse_timestamp(text: &str, zone: Option<&Zone>) -> Option<i64> {
+pub(crate) fn parse_timestamp(text: &str, zone: Option<&Zone>) -> Option<i64> {
     let text = trim(text);
     let (sign, rest) = year_sign(text);
     let (date, time) = match rest.split_once([' ', 'T']) {
@@ -1116,7 +1122,7 @@ fn zone_id(id: &str) -> Option<String> {
 }
 
 /// `Double.toString`, given the shortest digits that are the value, as `1.5e3`.
-fn write_double(value: f64, digits: &str, out: &mut String) -> Result<()> {
+pub(crate) fn write_double(value: f64, digits: &str, out: &mut String) -> Result<()> {
     if value.is_nan() {
         out.push_str("NaN");
     } else if value.is_infinite() {
@@ -1186,6 +1192,33 @@ fn write_date(days: i64, out: &mut String) -> Result<()> {
 
 /// The fields that the type of an interval literal has are not known here, so that `INTERVAL 1 DAY`
 /// is written with its hours too.
+/// The parts of an interval that are not 0, such as `1 years 2 months 7.5 seconds`.
+fn write_calendar_interval(value: IntervalMonthDayNano, out: &mut String) -> Result<()> {
+    let micros = value.nanoseconds / 1000;
+    let minutes = micros / 60_000_000;
+    let parts = [
+        (i64::from(value.months / 12), "years"),
+        (i64::from(value.months % 12), "months"),
+        (i64::from(value.days), "days"),
+        (minutes / 60, "hours"),
+        (minutes % 60, "minutes"),
+    ];
+    let start = out.len();
+    for (value, unit) in parts.iter().filter(|(value, _)| *value != 0) {
+        write!(out, "{value} {unit} ")?;
+    }
+    let micros = micros % 60_000_000;
+    if micros != 0 || out.len() == start {
+        let sign = if micros < 0 { "-" } else { "" };
+        let (seconds, fraction) = (micros.abs() / 1_000_000, micros.abs() % 1_000_000);
+        let text = format!("{sign}{seconds}.{fraction:06}");
+        let text = text.trim_end_matches('0').trim_end_matches('.');
+        write!(out, "{text} seconds")?;
+    }
+    out.truncate(out.trim_end().len());
+    Ok(())
+}
+
 fn write_day_time_interval(micros: i64, out: &mut String) -> Result<()> {
     let sign = if micros < 0 { "-" } else { "" };
     let micros = micros.unsigned_abs();

@@ -29,6 +29,7 @@ what the statuses mean.
 |---|---|---|
 | `select`, `filter`, `withColumn` | Same as Spark |  |
 | `select` with `from_csv` and `struct.*` | Same as Spark |  |
+| `from_json` with a `StructType` | Same as Spark |  |
 | `groupBy`, `agg` | Same as Spark |  |
 | `rollup`, `cube` | Same as Spark |  |
 | `groupBy().pivot` | Same as Spark |  |

@@ -17,6 +17,7 @@ const DEFAULTS: &[(&str, &str)] = &[
     ("spark.sql.sources.default", "parquet"),
     ("spark.sql.ansi.enabled", "true"),
     ("spark.sql.timestampType", "TIMESTAMP_LTZ"),
+    ("spark.sql.jsonGenerator.ignoreNullFields", "true"),
     // Above this size, clients upload a local relation as an artifact, which this server does
     // not support, instead of sending it in the plan.
     ("spark.sql.session.localRelationCacheThreshold", "67108864"),
@@ -65,6 +66,10 @@ const DATAFUSION_KEYS: &[(&str, &str)] = &[
     (
         "spark.sql.session.timeZone",
         "datafusion.execution.time_zone",
+    ),
+    (
+        "spark.sql.jsonGenerator.ignoreNullFields",
+        "comet_json.ignore_null_fields",
     ),
 ];
 
@@ -158,7 +163,7 @@ impl SessionConf {
         // Spark's own settings that DataFusion has no equivalent of are kept in the session's
         // `SparkSettings`, for the client to read back and for planning.
         if let Err(e) = result {
-            if df_key.starts_with("datafusion.") {
+            if df_key != key || df_key.starts_with("datafusion.") {
                 return Err(e.to_string());
             }
         }

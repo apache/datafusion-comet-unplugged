@@ -163,7 +163,7 @@ fn named_functions() -> Vec<Arc<ScalarUDF>> {
     let parts = &PARTS[..6];
     vec![
         function("to_timestamp_ntz", &[Time, Text], 1, local, |call| {
-            parse_local_times(call, !call.ansi)
+            to_local(call, !call.ansi)
         }),
         function("make_timestamp_ntz", parts, 0, local, |call| {
             from_parts(call, !call.ansi, false)
@@ -172,10 +172,10 @@ fn named_functions() -> Vec<Arc<ScalarUDF>> {
             from_parts(call, true, false)
         }),
         function("to_date", &[Time, Text], 1, date, |call| {
-            parse_dates(call, !call.ansi)
+            to_date(call, !call.ansi)
         }),
         function("try_to_date", &[Time, Text], 1, date, |call| {
-            parse_dates(call, true)
+            to_date(call, true)
         }),
         function(
             "months_between",
@@ -332,7 +332,7 @@ fn zone_of(id: &str) -> Result<Zone<'_>> {
 }
 
 /// A date and time in text, and the time zone, if the text has one.
-type Parsed = (NaiveDateTime, Option<String>);
+pub(crate) type Parsed = (NaiveDateTime, Option<String>);
 
 /// Parses what Spark casts to a timestamp: `yyyy[-[M]M[-[d]d[( |T)[h]h:[m]m[:[s]s[.f..]][zone]]]]`.
 fn parse_text(text: &str) -> Option<Parsed> {
@@ -597,10 +597,10 @@ impl Fields {
 
 /// Parses texts with the pattern in the same row, which most of the time is that of the row before.
 #[derive(Default)]
-struct Parser(Option<(String, Pattern)>);
+pub(crate) struct Parser(Option<(String, Pattern)>);
 
 impl Parser {
-    fn parse(&mut self, text: &str, pattern: &str) -> Result<Option<Parsed>> {
+    pub fn parse(&mut self, text: &str, pattern: &str) -> Result<Option<Parsed>> {
         if self.0.as_ref().is_none_or(|(p, _)| p != pattern) {
             let parsed = Pattern::parse(pattern)?;
             let only_formats = |i: &Item| matches!(i, Item::Field('E' | 'F' | 'Q' | 'q', _));
@@ -623,7 +623,7 @@ fn cannot_parse<T>(text: &str) -> Result<T> {
     )
 }
 
-fn micros_of(time: NaiveDateTime) -> i64 {
+pub(crate) fn micros_of(time: NaiveDateTime) -> i64 {
     time.and_utc().timestamp_micros()
 }
 
@@ -659,7 +659,7 @@ fn instant(times: &ArrayRef, row: usize, zone: &Zone, tolerant: bool) -> Result<
     Ok(Some(micros_of(zone.at_local(local).utc())))
 }
 
-fn in_zone((local, own): Parsed, zone: &Zone) -> Result<i64> {
+pub(crate) fn in_zone((local, own): Parsed, zone: &Zone) -> Result<i64> {
     Ok(micros_of(match own {
         Some(own) => zone_of(&own)?.at_local(local).utc(),
         None => zone.at_local(local).utc(),
@@ -667,7 +667,7 @@ fn in_zone((local, own): Parsed, zone: &Zone) -> Result<i64> {
 }
 
 /// The instants of the first argument, which the second, if there is one, has the patterns of.
-pub(crate) fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicrosecondArray> {
+fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicrosecondArray> {
     let zone = Zone::parse(call.zone)?;
     let times = &call.args[0];
     let mut parser = Parser::default();
@@ -689,7 +689,7 @@ pub(crate) fn parse_times(call: &Call, tolerant: bool) -> Result<TimestampMicros
 }
 
 /// `to_timestamp_ntz`, which ignores the time zone of a text.
-pub(crate) fn parse_local_times(call: &Call, tolerant: bool) -> Result<ArrayRef> {
+fn to_local(call: &Call, tolerant: bool) -> Result<ArrayRef> {
     let times = &call.args[0];
     if times.data_type() != &DataType::Utf8 {
         return Ok(cast(times, call.return_type)?);
@@ -716,7 +716,7 @@ pub(crate) fn parse_local_times(call: &Call, tolerant: bool) -> Result<ArrayRef>
     ))
 }
 
-pub(crate) fn parse_dates(call: &Call, tolerant: bool) -> Result<ArrayRef> {
+fn to_date(call: &Call, tolerant: bool) -> Result<ArrayRef> {
     let times = &call.args[0];
     let zone = Zone::parse(call.zone)?;
     let mut parser = Parser::default();
