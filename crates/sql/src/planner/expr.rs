@@ -1133,6 +1133,13 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
         }
 
+        // `array_sort` is a scalar function without a comparator, and not with one.
+        if has_lambda(&function.args)
+            && let Some(func) = self.context.get_higher_order_meta(&name)
+        {
+            return self.plan_higher_order_function(func, &function.args, schema, ctx);
+        }
+
         if let Some(func) = self.context.get_function_meta(&name) {
             if function.distinct
                 || function.filter.is_some()
@@ -1625,6 +1632,11 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         let body = self.plan_expr_inner(body, schema, &mut lambda_ctx)?;
         Ok(Lambda::new(names, body))
     }
+}
+
+fn has_lambda(args: &[FunctionArg]) -> bool {
+    args.iter()
+        .any(|a| matches!(a, FunctionArg::Unnamed(ast::Expr::Lambda { .. })))
 }
 
 pub(crate) fn sort_expr(expr: Expr, item: &ast::OrderByExpr) -> SortExpr {

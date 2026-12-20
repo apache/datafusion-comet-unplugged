@@ -10,11 +10,11 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use datafusion::arrow::array::RecordBatch;
 use datafusion::arrow::compute::cast as arrow_cast;
-use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef, TimeUnit};
+use datafusion::arrow::datatypes::{DataType, Field, FieldRef, Schema, SchemaRef, TimeUnit};
 use datafusion::arrow::ipc::reader::StreamReader;
 use datafusion::common::{Column, DFSchema, DFSchemaRef, JoinType, ScalarValue, TableReference};
 use datafusion::error::{DataFusionError, Result};
@@ -34,6 +34,7 @@ use futures::future::BoxFuture;
 use futures::FutureExt;
 
 use super::ddl::parse_schema;
+use super::lambda::has_lambda;
 use super::proto::expression::{self as pe, ExprType};
 use super::proto::relation::RelType;
 use super::proto::{self, Expression, Relation};
@@ -56,6 +57,8 @@ pub struct Planner {
     /// The table names that a leaf's own alias hid, such as `t` of `VALUES ... AS t(a)`, with
     /// that alias, so that `t.a` still resolves.
     hidden_names: HashMap<String, String>,
+    /// The parameters of the lambda functions around the expression being planned.
+    lambda_params: Mutex<HashMap<String, FieldRef>>,
 }
 
 pub(super) fn not_impl<T>(what: impl Into<String>) -> Result<T> {
@@ -85,6 +88,7 @@ impl Planner {
             subqueries: HashMap::new(),
             outer: vec![],
             hidden_names: HashMap::new(),
+            lambda_params: Mutex::default(),
         }
     }
 
@@ -715,6 +719,7 @@ impl Planner {
                 self.subscript(child, key, schema)
             }
             ExprType::UnresolvedStar(_) => not_impl("* outside a select or count"),
+            ExprType::UnresolvedNamedLambdaVariable(v) => self.lambda_variable(v),
             ExprType::Window(w) => self.window(w, schema),
             ExprType::SubqueryExpression(s) => self.subquery(s, schema),
             other => not_impl(format!("expression {}", expr_type_name(other))),
@@ -787,6 +792,9 @@ impl Planner {
         schema: &DFSchema,
     ) -> Result<Expr> {
         let lower = name.to_ascii_lowercase();
+        if has_lambda(args) {
+            return self.higher_order_function(&lower, args, schema);
+        }
         let is_star = |e: &Expression| matches!(e.expr_type, Some(ExprType::UnresolvedStar(_)));
         if lower == "count" && args.len() == 1 && is_star(&args[0]) {
             return self.aggregate_call("count", vec![lit(1i32)], false, None);
@@ -948,6 +956,10 @@ impl Planner {
             return self.function_call(&lower, args);
         }
         not_impl(format!("function {name}"))
+    }
+
+    pub(super) fn lambda_params(&self) -> MutexGuard<'_, HashMap<String, FieldRef>> {
+        self.lambda_params.lock().unwrap_or_else(|e| e.into_inner())
     }
 
     pub(super) fn function_call(&self, name: &str, args: Vec<Expr>) -> Result<Expr> {
@@ -1337,6 +1349,14 @@ pub fn spark_name(e: &Expression) -> String {
             let key = x.extraction.as_deref().map(spark_name).unwrap_or_default();
             format!("{child}[{key}]")
         }
+        ExprType::LambdaFunction(f) => {
+            let body = f.function.as_deref().map(spark_name).unwrap_or_default();
+            format!(
+                "lambdafunction({body}{})",
+                ", namedlambdavariable()".repeat(f.arguments.len())
+            )
+        }
+        ExprType::UnresolvedNamedLambdaVariable(_) => "namedlambdavariable()".into(),
         ExprType::Window(w) => window_name(w),
         ExprType::SubqueryExpression(s) => {
             use super::proto::subquery_expression::SubqueryType;

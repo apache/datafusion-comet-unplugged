@@ -19,6 +19,7 @@ pub mod connect;
 pub mod datetime;
 pub mod functions;
 pub mod generate;
+pub mod lambda;
 pub mod logging;
 pub mod optimizer;
 pub mod planner;
@@ -75,10 +76,15 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .into_iter()
         .chain(datetime::datetime_functions())
         .chain(comet_unplugged_functions::scalar_functions())
+        .chain([lambda::array_sort()])
     {
         state.register_udf(f)?;
     }
-    for f in comet_unplugged_functions::higher_order_functions() {
+    let lambda_functions = lambda::lambda_functions();
+    for f in comet_unplugged_functions::higher_order_functions()
+        .into_iter()
+        .chain(lambda_functions)
+    {
         state.register_higher_order_function(f)?;
     }
     let mut state = without_shadowed_functions(state);

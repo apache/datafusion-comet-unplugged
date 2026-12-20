@@ -9,6 +9,7 @@ mod catalog;
 mod config;
 mod ddl;
 mod error;
+mod lambda;
 mod plan;
 mod select;
 mod service;
