@@ -16,8 +16,13 @@
 //! intervals mixing both (Spark's legacy `CalendarInterval`) are
 //! `Interval(MonthDayNano)`.
 
-use arrow::datatypes::IntervalMonthDayNano;
-use datafusion_common::{Result, ScalarValue, plan_datafusion_err, plan_err};
+use std::collections::BTreeMap;
+use std::sync::Arc;
+
+use arrow::datatypes::{DataType, IntervalMonthDayNano, TimeUnit};
+use datafusion_common::metadata::FieldMetadata;
+use datafusion_common::{DFSchema, Result, ScalarValue, plan_datafusion_err, plan_err};
+use datafusion_expr::{Expr, ExprSchemable, cast, lit_with_metadata};
 
 use crate::ast::{self, IntervalUnit, Literal, NumberSuffix, UnaryOp};
 
@@ -304,6 +309,82 @@ pub(crate) fn interval(interval: &ast::Interval) -> Result<ScalarValue> {
         }
     }
     parts.into_scalar()
+}
+
+/// An interval as a literal expression. One of days only is marked as such, since a date plus days
+/// is a date, and a date plus hours is a timestamp, even if they are 24 hours.
+pub(crate) fn interval_expr(interval: &ast::Interval, negative: bool) -> Result<Expr> {
+    let mut value = self::interval(interval)?;
+    if negative {
+        value = super::expr::negate_scalar(value)?;
+    }
+    let days =
+        |unit: &IntervalUnit| matches!(unit, IntervalUnit::Week | IntervalUnit::Day);
+    let only_days = match interval {
+        ast::Interval::Units(units) => units.iter().all(|(_, unit)| days(unit)),
+        ast::Interval::String(text) => {
+            let words = text.split_whitespace();
+            let mut units = words.filter_map(IntervalUnit::from_word);
+            units.all(|unit| days(&unit))
+        }
+        ast::Interval::Range { from, to, .. } => days(from) && days(to),
+    };
+    let metadata = only_days.then(|| {
+        let entry = (ONLY_DAYS.to_string(), String::new());
+        FieldMetadata::from(BTreeMap::from([entry]))
+    });
+    Ok(lit_with_metadata(value, metadata))
+}
+
+/// The key in the metadata of intervals that are `INTERVAL DAY`.
+const ONLY_DAYS: &str = "spark.interval.day";
+
+/// The rows of `VALUES`, with the mark of [`ONLY_DAYS`] on a column only if all of its intervals
+/// have it, since DataFusion wants the metadata of all rows to be the same.
+pub(crate) fn unify_intervals(rows: &mut [Vec<Expr>]) {
+    let marked = |e: &Expr| matches!(e, Expr::Literal(_, Some(m)) if m.inner().contains_key(ONLY_DAYS));
+    let is_null = |e: &Expr| matches!(e, Expr::Literal(v, _) if v.is_null());
+    for i in 0..rows.first().map_or(0, Vec::len) {
+        let Some(mark) = rows.iter().find_map(|row| match &row[i] {
+            e @ Expr::Literal(_, metadata) if marked(e) => metadata.clone(),
+            _ => None,
+        }) else {
+            continue;
+        };
+        let all = rows.iter().all(|row| marked(&row[i]) || is_null(&row[i]));
+        for row in rows.iter_mut() {
+            if let Expr::Literal(_, metadata) = &mut row[i] {
+                *metadata = all.then(|| mark.clone());
+            }
+        }
+    }
+}
+
+/// Whether `e` is an `INTERVAL DAY`, rather than another `INTERVAL DAY TO SECOND`.
+fn is_only_days(e: &Expr, schema: &DFSchema) -> bool {
+    let field = e.to_field(schema);
+    field.is_ok_and(|(_, field)| field.metadata().contains_key(ONLY_DAYS))
+}
+
+/// The operands of `left + right` or `left - right`, with a date that has hours added as a
+/// `TIMESTAMP` in the session's time `zone`.
+pub fn dates_with_hours(
+    left: Expr,
+    right: Expr,
+    schema: &DFSchema,
+    zone: Option<Arc<str>>,
+) -> Result<(Expr, Expr)> {
+    let types = (left.get_type(schema)?, right.get_type(schema)?);
+    let timestamp = DataType::Timestamp(TimeUnit::Microsecond, zone);
+    Ok(match types {
+        (DataType::Date32, DataType::Duration(_)) if !is_only_days(&right, schema) => {
+            (cast(left, timestamp), right)
+        }
+        (DataType::Duration(_), DataType::Date32) if !is_only_days(&left, schema) => {
+            (left, cast(right, timestamp))
+        }
+        _ => (left, right),
+    })
 }
 
 /// Parses a value like `'1-2'` for `YEAR TO MONTH` or `'1 02:03:04.5'` for

@@ -285,7 +285,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
     ) -> Result<LogicalPlan> {
         let empty = DFSchema::empty();
         let width = values.rows.first().map_or(0, Vec::len);
-        let rows = values
+        let mut rows = values
             .rows
             .iter()
             .map(|row| {
@@ -300,6 +300,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     .collect::<Result<Vec<_>>>()
             })
             .collect::<Result<Vec<_>>>()?;
+        super::literal::unify_intervals(&mut rows);
         let rows = super::coercion::widen_values(rows, &empty);
         let plan = LogicalPlanBuilder::values(rows)?.build()?;
         let names: Vec<String> =
