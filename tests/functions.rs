@@ -79,6 +79,14 @@ async fn executors_run_functions() {
             "max(timestampdiff(DAY, TIMESTAMP'2024-01-01 00:00:00', TIMESTAMP'2024-01-03 00:00:00') * a)",
             "6",
         ),
+        (
+            "max(to_csv(named_struct('a', concat(a, ','), 'b', a), map('sep', ',')))",
+            "\"3,\",3",
+        ),
+        (
+            "sum(from_csv(concat(a, ',x'), 'n INT, s STRING').n)",
+            "6",
+        ),
         ("sum(a + 9223372036854775803)", "ERROR"),
         (
             "max(make_timestamp(1970 + a, 1, 1, 0, 0, 0))",

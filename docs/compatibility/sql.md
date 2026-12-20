@@ -40,6 +40,7 @@ planner, which can plan some of the same syntax with another meaning.
 | Aggregate `FILTER (WHERE ...)` | Same as Spark |  |
 | `SELECT DISTINCT` | Same as Spark |  |
 | `SELECT * EXCEPT` | Same as Spark |  |
+| `SELECT struct.*` | Same as Spark |  |
 | Alias used later in the same `SELECT` | Fails | Cannot resolve column `a`. Available columns: emp.id, emp.name, emp.dept, emp.salary |
 | Common table expressions | Same as Spark |  |
 | Recursive common table expressions | Same as Spark |  |

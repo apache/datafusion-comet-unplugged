@@ -10,7 +10,7 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-20, when 4,126 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-20, when 4,151 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
@@ -36,8 +36,8 @@ released library needs. Those that are in a pull request there are in
 | Problem | Queries |
 |---|---|
 | `COLLATE` | 167 |
-| Missing functions: `from_csv`, `to_csv`, `window`, the sketches and others | 151 |
 | The `TIME` type | 137 |
+| Missing functions: `window`, the sketches and others | 126 |
 | Arguments that are not coerced, and a few casts | 50 |
 | Arguments that Spark does not evaluate, such as a cast that fails after a `NULL` | 39 |
 

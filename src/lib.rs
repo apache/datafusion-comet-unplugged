@@ -19,6 +19,7 @@ pub mod aggregates;
 pub mod cast;
 pub mod collections;
 pub mod connect;
+pub mod csv;
 pub mod datetime;
 pub mod expand;
 pub mod functions;
@@ -102,6 +103,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(time::time_functions())
         .chain(cast::cast_functions())
         .chain(interval::interval_functions())
+        .chain(csv::csv_functions())
     {
         state.register_udf(f)?;
     }

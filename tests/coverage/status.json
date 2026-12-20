@@ -801,23 +801,23 @@
    22
   ],
   "expressions/csv/csv.sql": [
-   0,
+   2,
    2
   ],
   "expressions/csv/csv_fallback.sql": [
-   0,
+   1,
    1
   ],
   "expressions/csv/to_csv.sql": [
-   0,
+   8,
    8
   ],
   "expressions/csv/to_csv_ansi.sql": [
-   0,
+   4,
    4
   ],
   "expressions/csv/to_csv_nested.sql": [
-   0,
+   4,
    4
   ],
   "expressions/datetime/add_months.sql": [
@@ -1857,15 +1857,15 @@
    1
   ],
   "expressions/misc/routing_csv_disabled.sql": [
-   0,
+   2,
    2
   ],
   "expressions/misc/routing_csv_enabled.sql": [
-   0,
+   2,
    2
   ],
   "expressions/misc/routing_csv_opt_in.sql": [
-   0,
+   2,
    2
   ],
   "expressions/misc/scalar_subquery.sql": [
@@ -2552,6 +2552,7 @@
   "spark-connect/DataFrame/`repartition`, `coalesce`": "same",
   "spark-connect/DataFrame/`rollup`, `cube`": "same",
   "spark-connect/DataFrame/`sample`": "same",
+  "spark-connect/DataFrame/`select` with `from_csv` and `struct.*`": "same",
   "spark-connect/DataFrame/`select`, `filter`, `withColumn`": "same",
   "spark-connect/DataFrame/`stat.corr`, `stat.cov`": "fails",
   "spark-connect/DataFrame/`stat.crosstab`, `stat.approxQuantile`": "wrong",
@@ -2634,6 +2635,7 @@
   "sql/Queries/`ROLLUP`": "same",
   "sql/Queries/`SELECT * EXCEPT`": "same",
   "sql/Queries/`SELECT DISTINCT`": "same",
+  "sql/Queries/`SELECT struct.*`": "same",
   "sql/Queries/`SORT BY`, `DISTRIBUTE BY`": "fails",
   "sql/Queries/`TABLESAMPLE`": "fails",
   "sql/Queries/`UNION`, `INTERSECT`, `EXCEPT`": "same",
@@ -2875,7 +2877,7 @@
   "forall": "same",
   "format_number": "same",
   "format_string": "same",
-  "from_csv": "missing",
+  "from_csv": "same",
   "from_json": "missing",
   "from_unixtime": "same",
   "from_utc_timestamp": "type",
@@ -3063,7 +3065,7 @@
   "row_number": "same",
   "rpad": "partly",
   "rtrim": "same",
-  "schema_of_csv": "missing",
+  "schema_of_csv": "same",
   "schema_of_json": "missing",
   "schema_of_variant": "missing",
   "schema_of_variant_agg": "missing",
@@ -3131,7 +3133,7 @@
   "tinyint": "same",
   "to_binary": "same",
   "to_char": "partly",
-  "to_csv": "missing",
+  "to_csv": "same",
   "to_date": "same",
   "to_json": "partly",
   "to_number": "missing",

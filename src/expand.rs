@@ -21,7 +21,7 @@ use datafusion_spark_sql::planner::{Generated, PivotClause, PlannerExtension, Un
 
 use crate::connect::catalog_string;
 use crate::generate::{Generator, GENERATORS};
-use crate::{collections, interval, pivot, strings, time, try_arithmetic};
+use crate::{collections, csv, interval, pivot, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
 /// for those in [`ARGUMENTS`].
@@ -48,6 +48,7 @@ const FUNCTIONS: &[&str] = &[
     "date_diff",
     "datediff",
     "e",
+    "from_csv",
     "isnotnull",
     "isnull",
     "localtimestamp",
@@ -58,11 +59,13 @@ const FUNCTIONS: &[&str] = &[
     "now",
     "nullifzero",
     "quarter",
+    "schema_of_csv",
     "timestamp_micros",
     "timestamp_millis",
     "timestamp_seconds",
     "timestampadd",
     "timestampdiff",
+    "to_csv",
     "to_timestamp",
     "to_timestamp_ltz",
     "to_unix_timestamp",
@@ -391,6 +394,9 @@ impl Call<'_> {
                     _ => strings::try_validate_utf8(),
                 };
                 function.call(vec![arg])
+            }
+            "to_csv" | "from_csv" | "schema_of_csv" => {
+                csv::plan(self.name, args, self.schema, self.options)?
             }
             "array_prepend" => return self.array_prepend(args),
             "abs" | "sign" | "signum" => {

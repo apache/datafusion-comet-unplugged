@@ -13,7 +13,7 @@
 
 use std::sync::Arc;
 
-use arrow::datatypes::{Field, Schema};
+use arrow::datatypes::{DataType, Field, Schema};
 use datafusion_common::tree_node::{Transformed, TreeNode, TreeNodeRecursion};
 use datafusion_common::{
     Column, DFSchema, Result, ScalarValue, TableReference, not_impl_err, plan_err,
@@ -25,7 +25,7 @@ use datafusion_expr::utils::{
     expr_as_column_expr, find_aggregate_exprs, find_window_exprs,
 };
 use datafusion_expr::{
-    Expr, LogicalPlan, LogicalPlanBuilder, Partitioning, SortExpr, lit,
+    Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, Partitioning, SortExpr, lit,
 };
 
 use super::expr::{as_cast, sort_expr};
@@ -505,6 +505,14 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                         "{expr} is not a generator, so it cannot have several aliases"
                     );
                 }
+                SelectItem::Wildcard(Wildcard {
+                    qualifier: Some(name),
+                    except,
+                }) if except.is_empty()
+                    && self.wildcard_fields(Some(name), schema).is_err() =>
+                {
+                    exprs.extend(self.plan_struct_wildcard(name, schema, ctx)?);
+                }
                 SelectItem::Wildcard(wildcard) => {
                     let mut columns: Vec<Expr> = self
                         .wildcard_fields(wildcard.qualifier.as_ref(), schema)?
@@ -535,6 +543,38 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
         }
         Ok(exprs)
+    }
+
+    /// Plans `column.*`, the fields of a struct.
+    fn plan_struct_wildcard(
+        &self,
+        name: &ast::ObjectName,
+        schema: &DFSchema,
+        ctx: &mut PlannerContext,
+    ) -> Result<Vec<Expr>> {
+        let reference = match name.0.as_slice() {
+            [single] => ast::Expr::Identifier(single.clone()),
+            parts => ast::Expr::CompoundIdentifier(parts.to_vec()),
+        };
+        let fields = match self.plan_expr(&reference, schema, ctx) {
+            Ok(value) => match value.get_type(schema)? {
+                DataType::Struct(fields) => Some((value, fields)),
+                _ => None,
+            },
+            Err(_) => None,
+        };
+        let Some((value, fields)) = fields else {
+            return plan_err!(
+                "Cannot expand {name}.*: no relation or struct named {name}"
+            );
+        };
+        fields
+            .iter()
+            .map(|f| {
+                let field = self.field_access(value.clone(), f.name(), schema)?;
+                Ok(field.alias(f.name()))
+            })
+            .collect()
     }
 
     fn plan_group_by(
@@ -1193,6 +1233,11 @@ pub(crate) fn column_name(expr: &ast::Expr) -> String {
                     other => other.to_string(),
                 })
                 .collect();
+            // The schema and the options are not in the name.
+            let args = match name.as_str() {
+                "from_csv" | "to_csv" | "schema_of_csv" => &args[..args.len().min(1)],
+                _ => args.as_slice(),
+            };
             let distinct = if f.distinct { "DISTINCT " } else { "" };
             format!("{name}({distinct}{})", args.join(", "))
         }

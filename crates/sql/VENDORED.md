@@ -26,7 +26,8 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   other expressions.
 - `PIVOT` and `UNPIVOT` are planned in part here and in part by `PlannerExtension`, and can follow `|>`. In the
   AST they no longer hold the table, so that the pipe operators share them.
-- The name of an aggregate with a `FILTER` is Spark's.
+- The name of an aggregate with a `FILTER` is Spark's, and that of `from_csv` without its schema.
+- `SELECT column.*` gives the fields of a struct.
 
 ## Known gaps
 
