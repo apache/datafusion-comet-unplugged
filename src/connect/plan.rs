@@ -42,7 +42,7 @@ use super::select::Item;
 use super::types::{arrow_type, parse_type_string};
 use crate::expand::Expander;
 use crate::sql::{plan_expr, plan_sql};
-use datafusion_spark_sql::planner::PlannerExtension;
+use datafusion_spark_sql::planner::{dates_with_hours, PlannerExtension};
 
 pub struct Planner {
     pub(super) ctx: SessionContext,
@@ -1041,6 +1041,14 @@ impl Planner {
         right: Expr,
         schema: &DFSchema,
     ) -> Result<Expr> {
+        let (left, right) = match op {
+            Operator::Plus | Operator::Minus => {
+                let zone = &self.state.config_options().execution.time_zone;
+                let zone = zone.as_ref().map(|zone| Arc::from(zone.as_str()));
+                dates_with_hours(left, right, schema, zone)?
+            }
+            _ => (left, right),
+        };
         let mut raw = RawBinaryExpr {
             op: sql_op,
             left,

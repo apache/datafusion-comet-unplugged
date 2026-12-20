@@ -11,13 +11,15 @@ use std::sync::Arc;
 
 use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, TimeDelta};
 use datafusion::arrow::array::{
-    Array, ArrayRef, AsArray, DurationMicrosecondArray, Float64Array, Int64Array,
+    Array, ArrayRef, AsArray, Date32Array, DurationMicrosecondArray, Float64Array, Int64Array,
     IntervalYearMonthArray, TimestampMicrosecondArray,
 };
+use datafusion::arrow::compute::try_binary;
 use datafusion::arrow::datatypes::{
-    i256, DataType, Decimal128Type, DurationMicrosecondType, Float64Type, Int64Type, IntervalUnit,
-    IntervalYearMonthType, TimeUnit, TimestampMicrosecondType,
+    i256, DataType, Date32Type, Decimal128Type, DurationMicrosecondType, Float64Type, Int64Type,
+    IntervalUnit, IntervalYearMonthType, TimeUnit, TimestampMicrosecondType,
 };
+use datafusion::arrow::error::ArrowError;
 use datafusion::common::{exec_err, plan_err, DFSchema, Result};
 use datafusion::logical_expr::{cast, lit, Expr, ExprSchemable, ScalarUDF};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
@@ -33,6 +35,7 @@ pub fn interval_functions() -> Vec<Arc<ScalarUDF>> {
         abs(),
         sign(),
         plus_duration(),
+        plus_days(),
         timestampadd(),
         timestampdiff(),
     ]
@@ -84,6 +87,21 @@ fn plus_duration() -> Arc<ScalarUDF> {
                 }
             }))
         })
+    })
+}
+
+/// `date + duration`, for a duration of whole days.
+fn plus_days() -> Arc<ScalarUDF> {
+    function("date_plus_duration", &[Any, Any], 0, first, |call| {
+        let dates = call.args[0].as_primitive::<Date32Type>();
+        let durations = call.args[1].as_primitive::<DurationMicrosecondType>();
+        let dates: Date32Array = try_binary(dates, durations, |date, micros| {
+            let days = i64::from(date) + micros / DAY;
+            i32::try_from(days).map_err(|_| {
+                ArrowError::ArithmeticOverflow("[ARITHMETIC_OVERFLOW] integer overflow".into())
+            })
+        })?;
+        Ok(Arc::new(dates) as ArrayRef)
     })
 }
 
@@ -414,6 +432,9 @@ pub fn plan(
 ) -> Result<Option<Expr>> {
     let (from, to) = (left.get_type(schema)?, right.get_type(schema)?);
     let in_zone = |t: &DataType| matches!(t, DataType::Timestamp(TimeUnit::Microsecond, Some(_)));
+    let is_days = |date: &DataType, interval: &DataType| {
+        matches!((date, interval), (DataType::Date32, DataType::Duration(_)))
+    };
     let number = |e: &Expr, t: &DataType| {
         Ok(match t {
             DataType::Null => cast(e.clone(), DataType::Int64),
@@ -447,6 +468,17 @@ pub fn plan(
         BinaryOperator::Minus if in_zone(&from) && matches!(to, DataType::Duration(_)) => {
             let back = multiply().call(vec![right.clone(), lit(-1i64)]);
             plus_duration().call(vec![left.clone(), back])
+        }
+        // Those of hours have been made timestamps by `dates_with_hours`.
+        BinaryOperator::Plus if is_days(&from, &to) => {
+            plus_days().call(vec![left.clone(), right.clone()])
+        }
+        BinaryOperator::Plus if is_days(&to, &from) => {
+            plus_days().call(vec![right.clone(), left.clone()])
+        }
+        BinaryOperator::Minus if is_days(&from, &to) => {
+            let back = multiply().call(vec![right.clone(), lit(-1i64)]);
+            plus_days().call(vec![left.clone(), back])
         }
         _ => return Ok(None),
     }))

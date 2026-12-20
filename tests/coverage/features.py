@@ -194,7 +194,12 @@ FEATURES = {
             "Double-quoted strings": ['SELECT "abc"'],
             "Backslash escapes in strings": [r"SELECT 'a\tb'"],
             "Raw strings `r'\\d'`": [r"SELECT r'\d'"],
-            "`INTERVAL` arithmetic": ["SELECT DATE '2024-01-31' + INTERVAL 1 MONTH"],
+            "`INTERVAL` arithmetic": [
+                "SELECT DATE '2024-01-31' + INTERVAL 1 MONTH",
+                "SELECT DATE '2024-01-31' - INTERVAL 90 DAYS",
+                "SELECT DATE '2024-01-31' + INTERVAL 12 HOURS",
+                "SELECT TIMESTAMP '2024-01-31 00:00:00' + INTERVAL '1' DAY",
+            ],
             "`DIV`": ["SELECT 7 DIV 2"],
             "`!`, `<=>`": ["SELECT !true, NULL <=> NULL"],
             "Bitwise `&`, `|`, `^`, `~`": ["SELECT 5 & 3, 5 | 3, 5 ^ 3, ~5"],
