@@ -30,7 +30,7 @@ casts are DataFusion's where those are the same as Spark's, and else those of `s
 | `TIMESTAMP_NTZ` | Same as Spark |  |
 | `TIME` | Same as Spark |  |
 | `INTERVAL DAY TO SECOND` | Same as Spark |  |
-| `INTERVAL YEAR TO MONTH` | Different result | `1 years 2 mons`, Spark gives `INTERVAL '1-2' YEAR TO MONTH` |
+| `INTERVAL YEAR TO MONTH` | Same as Spark |  |
 | `ARRAY` | Same as Spark |  |
 | `MAP` | Same as Spark |  |
 | `STRUCT` | Same as Spark |  |

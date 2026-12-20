@@ -71,6 +71,14 @@ async fn executors_run_functions() {
         ("sum(a)", "6"),
         ("max(CAST(concat(a, '.5') AS DECIMAL(3, 1)))", "3.5"),
         ("max(CAST(array(a * 1.5D) AS STRING))", "[4.5]"),
+        (
+            "max(CAST(INTERVAL '1' DAY * a AS STRING))",
+            "INTERVAL '3 00:00:00' DAY TO SECOND",
+        ),
+        (
+            "max(timestampdiff(DAY, TIMESTAMP'2024-01-01 00:00:00', TIMESTAMP'2024-01-03 00:00:00') * a)",
+            "6",
+        ),
         ("sum(a + 9223372036854775803)", "ERROR"),
         (
             "max(make_timestamp(1970 + a, 1, 1, 0, 0, 0))",
@@ -193,4 +201,36 @@ async fn casts_in_plans_that_were_optimized() {
     std::fs::remove_dir_all(&dir).unwrap();
     let again = again.unwrap().display_indent().to_string();
     assert!(again.contains("spark_cast"), "{again}");
+}
+
+/// A day keeps the local time when the clocks change, and 24 hours are 24 hours.
+#[tokio::test]
+async fn days_are_added_to_the_local_time() {
+    let mut config = spark_session_config();
+    let options = config.options_mut();
+    options
+        .set("datafusion.execution.time_zone", "America/Los_Angeles")
+        .unwrap();
+    let ctx = SessionContext::new_with_state(spark_session_state(config).unwrap());
+    let noon = "TIMESTAMP'2024-03-09 12:00:00'";
+    for (expression, answer) in [
+        (
+            format!("CAST({noon} + INTERVAL '1' DAY AS STRING)"),
+            "2024-03-10 12:00:00",
+        ),
+        (
+            format!("CAST(timestampadd(DAY, 1, {noon}) AS STRING)"),
+            "2024-03-10 12:00:00",
+        ),
+        (
+            format!("CAST(timestampadd(HOUR, 24, {noon}) AS STRING)"),
+            "2024-03-10 13:00:00",
+        ),
+        (
+            "CAST(TIMESTAMP'2024-11-04 12:00:00' - INTERVAL '2' DAY AS STRING)".into(),
+            "2024-11-02 12:00:00",
+        ),
+    ] {
+        assert_eq!(evaluate(&ctx, &expression).await, answer, "{expression}");
+    }
 }

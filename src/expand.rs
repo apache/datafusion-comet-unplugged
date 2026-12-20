@@ -21,7 +21,7 @@ use datafusion_spark_sql::planner::{Generated, PlannerExtension};
 
 use crate::connect::catalog_string;
 use crate::generate::{Generator, GENERATORS};
-use crate::{collections, strings, time, try_arithmetic};
+use crate::{collections, interval, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
 /// for those in [`ARGUMENTS`].
@@ -29,6 +29,7 @@ use crate::{collections, strings, time, try_arithmetic};
 pub struct Expander;
 
 const FUNCTIONS: &[&str] = &[
+    "abs",
     "array_prepend",
     "concat",
     "convert_timezone",
@@ -44,6 +45,8 @@ const FUNCTIONS: &[&str] = &[
     "dayofmonth",
     "dayofyear",
     "decode",
+    "date_diff",
+    "datediff",
     "e",
     "isnotnull",
     "isnull",
@@ -58,9 +61,13 @@ const FUNCTIONS: &[&str] = &[
     "timestamp_micros",
     "timestamp_millis",
     "timestamp_seconds",
+    "timestampadd",
+    "timestampdiff",
     "to_timestamp",
     "to_timestamp_ltz",
     "to_unix_timestamp",
+    "sign",
+    "signum",
     "try_add",
     "try_divide",
     "try_make_timestamp",
@@ -156,6 +163,10 @@ impl PlannerExtension for Expander {
             schema,
             options,
         };
+        // `dateadd(DAY, 1, time)` is `timestampadd`.
+        if args.len() == 3 && ["date_add", "dateadd", "date_diff", "datediff"].contains(&name) {
+            return Ok(PlannerResult::Planned(call.with_unit(args)?));
+        }
         if let Some((_, types)) = ARGUMENTS.iter().find(|(n, _)| *n == name) {
             let mut args = args;
             for (arg, to) in args.iter_mut().zip(*types) {
@@ -225,6 +236,24 @@ impl Call<'_> {
     /// The type of `TIMESTAMP`.
     fn timestamp(&self) -> DataType {
         DataType::Timestamp(TimeUnit::Microsecond, Some(self.time_zone()))
+    }
+
+    /// `timestampadd(unit, quantity, time)` or `timestampdiff(unit, start, end)`.
+    fn with_unit(&self, args: Vec<Expr>) -> Result<Expr> {
+        let [unit, second, third] = self.take(args)?;
+        let time = |e: Expr| match self.type_of(&e)? {
+            DataType::Null => Ok(cast(e, self.timestamp())),
+            _ => self.argument(e, To::Timestamp),
+        };
+        let third = time(third)?;
+        Ok(
+            if matches!(self.name, "timestampdiff" | "date_diff" | "datediff") {
+                let second = time(second)?;
+                interval::timestampdiff().call(vec![unit, second, third])
+            } else {
+                interval::timestampadd().call(vec![unit, second, third])
+            },
+        )
     }
 
     fn argument(&self, arg: Expr, to: To) -> Result<Expr> {
@@ -347,6 +376,24 @@ impl Call<'_> {
                 function.call(vec![arg])
             }
             "array_prepend" => return self.array_prepend(args),
+            "abs" | "sign" | "signum" => {
+                let [arg] = self.take(args)?;
+                let given = self.type_of(&arg)?;
+                if !interval::is_interval(&given) {
+                    let arg = match given.is_string() || given.is_null() {
+                        true => cast(arg, DataType::Float64),
+                        false => arg,
+                    };
+                    return Ok(PlannerResult::Original(vec![arg]));
+                }
+                let function = match self.name {
+                    "abs" => interval::abs(),
+                    _ => interval::sign(),
+                };
+                function.call(vec![arg])
+            }
+            "date_diff" | "datediff" => return Ok(PlannerResult::Original(args)),
+            "timestampadd" | "timestampdiff" => self.with_unit(args)?,
             "concat" => return collections::concat_arrays(args, self.schema),
             "decode" if args.len() != 2 => self.decode_cases(args)?,
             "map_contains_key" => {
