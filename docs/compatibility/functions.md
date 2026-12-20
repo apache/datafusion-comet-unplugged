@@ -9,10 +9,14 @@ SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one
 The built-in functions of Spark 4.1 and their aliases, checked with the examples in Spark's
 documentation. [Spark coverage](README.md) says what the statuses mean.
 
-Functions are resolved by name. The ones in this project's `src/functions.rs` and `src/datetime.rs` come
-first, then those of datafusion-spark, then DataFusion's when it has a function of that name. DataFusion's other names
-for a function that datafusion-spark implements are not available, such as `array_has` and `list_has`
-for `array_contains`, or `datetrunc` for `date_trunc`.
+Functions are resolved by name. The ones in this project's `src/functions.rs`, `src/datetime.rs` and
+[`crates/functions`](../../crates/functions/VENDORED.md) come first, then those of datafusion-spark, then
+DataFusion's when it has a function of that name. DataFusion's other names for a function that
+datafusion-spark implements are not available, such as `array_has` and `list_has` for `array_contains`,
+or `datetrunc` for `date_trunc`.
+
+The lambda function of `filter` can be evaluated for elements that Spark skips. In ANSI mode,
+`filter(a, x -> x != 0 AND 100 / x > 1)` gives a division by zero error if `a` has a 0.
 
 `rand` and `randn` with a seed repeat their values on every run, but not Spark's values.
 
@@ -25,7 +29,7 @@ So are the patterns that Spark accepts only with `spark.sql.legacy.timeParserPol
 | Group | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
 | [Aggregate](#aggregate) | 30 | 8 | 3 |  | 10 | 25 | 76 |
-| [Array](#array) | 18 | 1 | 1 |  | 1 | 4 | 25 |
+| [Array](#array) | 19 | 1 | 1 |  | 1 | 3 | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
 | [Collection](#collection) | 3 | 2 | 1 |  |  |  | 6 |
@@ -34,8 +38,8 @@ So are the patterns that Spark accepts only with `spark.sql.legacy.timeParserPol
 | [Date and time](#date-and-time) | 18 | 5 | 6 |  | 16 | 30 | 75 |
 | [Generator](#generator) |  | 6 |  |  | 1 | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
-| [JSON](#json) | 1 | 1 |  | 1 |  | 4 | 7 |
-| [Lambda](#lambda) |  |  |  |  | 1 | 11 | 12 |
+| [JSON](#json) | 2 | 1 |  | 1 |  | 3 | 7 |
+| [Lambda](#lambda) | 1 |  |  |  | 1 | 10 | 12 |
 | [Map](#map) | 7 |  |  |  |  | 2 | 9 |
 | [Math](#math) | 49 | 8 | 1 |  | 1 | 9 | 68 |
 | [Other](#other) | 6 |  |  |  | 9 | 32 | 47 |
@@ -47,7 +51,7 @@ So are the patterns that Spark accepts only with `spark.sql.legacy.timeParserPol
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 241 | 46 | 16 | 2 | 48 | 162 | 515 |
+| **All** | 244 | 46 | 16 | 2 | 48 | 159 | 515 |
 
 ## Aggregate
 
@@ -81,9 +85,9 @@ Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_and_agg`, `bitmap_c
 
 ## Array
 
-Same as Spark: `array`, `array_compact`, `array_contains`, `array_distinct`, `array_except`, `array_insert`, `array_intersect`, `array_join`, `array_max`, `array_min`, `array_position`, `array_remove`, `array_repeat`, `array_union`, `arrays_overlap`, `flatten`, `shuffle`, `slice`
+Same as Spark: `array`, `array_compact`, `array_contains`, `array_distinct`, `array_except`, `array_insert`, `array_intersect`, `array_join`, `array_max`, `array_min`, `array_position`, `array_remove`, `array_repeat`, `array_union`, `arrays_overlap`, `flatten`, `shuffle`, `slice`, `sort_array`
 
-Missing: `array_size`, `get`, `sequence`, `sort_array`
+Missing: `array_size`, `get`, `sequence`
 
 | Function | Status | Details |
 |---|---|---|
@@ -183,9 +187,9 @@ Same as Spark: `crc32`, `hash`, `md5`, `sha`, `sha1`, `sha2`, `xxhash64`
 
 ## JSON
 
-Same as Spark: `json_array_length`
+Same as Spark: `get_json_object`, `json_array_length`
 
-Missing: `from_json`, `get_json_object`, `json_object_keys`, `schema_of_json`
+Missing: `from_json`, `json_object_keys`, `schema_of_json`
 
 | Function | Status | Details |
 |---|---|---|
@@ -194,7 +198,9 @@ Missing: `from_json`, `get_json_object`, `json_object_keys`, `schema_of_json`
 
 ## Lambda
 
-Missing: `aggregate`, `exists`, `filter`, `forall`, `map_filter`, `map_zip_with`, `reduce`, `transform`, `transform_keys`, `transform_values`, `zip_with`
+Same as Spark: `filter`
+
+Missing: `aggregate`, `exists`, `forall`, `map_filter`, `map_zip_with`, `reduce`, `transform`, `transform_keys`, `transform_values`, `zip_with`
 
 | Function | Status | Details |
 |---|---|---|

@@ -53,15 +53,15 @@
    10
   ],
   "expressions/aggregate/collect_list.sql": [
-   2,
+   35,
    37
   ],
   "expressions/aggregate/collect_set.sql": [
-   1,
+   24,
    24
   ],
   "expressions/aggregate/collect_set_distinct_floating_fallback.sql": [
-   0,
+   2,
    7
   ],
   "expressions/aggregate/collect_set_floating_fallback.sql": [
@@ -109,7 +109,7 @@
    23
   ],
   "expressions/aggregate/min_max.sql": [
-   7,
+   8,
    8
   ],
   "expressions/aggregate/min_max_collation.sql": [
@@ -133,7 +133,7 @@
    3
   ],
   "expressions/aggregate/min_max_struct_mixed_stages.sql": [
-   4,
+   5,
    5
   ],
   "expressions/aggregate/min_max_struct_timezone.sql": [
@@ -177,11 +177,11 @@
    36
   ],
   "expressions/aggregate/sort_aggregate.sql": [
-   0,
+   4,
    4
   ],
   "expressions/aggregate/sort_aggregate_without_comet_shuffle.sql": [
-   0,
+   1,
    1
   ],
   "expressions/aggregate/stddev.sql": [
@@ -273,31 +273,31 @@
    4
   ],
   "expressions/array/array_filter.sql": [
-   0,
+   8,
    8
   ],
   "expressions/array/array_filter_native_lambda.sql": [
-   0,
+   1,
    43
   ],
   "expressions/array/array_filter_native_lambda_ansi.sql": [
-   0,
+   5,
    10
   ],
   "expressions/array/array_filter_native_lambda_captured.sql": [
-   0,
+   18,
    19
   ],
   "expressions/array/array_filter_native_lambda_disabled.sql": [
-   0,
+   2,
    2
   ],
   "expressions/array/array_filter_native_lambda_unsupported_body.sql": [
-   0,
+   2,
    5
   ],
   "expressions/array/array_filter_numeric_nvl.sql": [
-   0,
+   16,
    18
   ],
   "expressions/array/array_insert.sql": [
@@ -309,7 +309,7 @@
    6
   ],
   "expressions/array/array_intersect.sql": [
-   22,
+   23,
    25
   ],
   "expressions/array/array_intersect_collation.sql": [
@@ -469,7 +469,7 @@
    4
   ],
   "expressions/array/get_array_item.sql": [
-   8,
+   9,
    9
   ],
   "expressions/array/get_array_item_ansi.sql": [
@@ -497,15 +497,15 @@
    33
   ],
   "expressions/array/routing_arrays_disabled.sql": [
-   5,
+   9,
    14
   ],
   "expressions/array/routing_arrays_enabled.sql": [
-   5,
+   9,
    14
   ],
   "expressions/array/routing_arrays_opt_in.sql": [
-   5,
+   9,
    14
   ],
   "expressions/array/routing_collection_collation_disabled.sql": [
@@ -521,7 +521,7 @@
    26
   ],
   "expressions/array/shuffle.sql": [
-   12,
+   19,
    20
   ],
   "expressions/array/shuffle_with_seed.sql": [
@@ -545,23 +545,23 @@
    33
   ],
   "expressions/array/sort_array.sql": [
-   0,
+   35,
    40
   ],
   "expressions/array/sort_array_floating_point.sql": [
-   0,
+   5,
    6
   ],
   "expressions/array/sort_array_foldable.sql": [
-   0,
+   2,
    2
   ],
   "expressions/array/sort_array_min_spark_4_0.sql": [
-   0,
+   2,
    2
   ],
   "expressions/array/sort_array_strict_fp.sql": [
-   0,
+   5,
    5
   ],
   "expressions/array/transform.sql": [
@@ -1985,7 +1985,7 @@
    2
   ],
   "expressions/string/get_json_object.sql": [
-   0,
+   57,
    57
   ],
   "expressions/string/hex.sql": [
@@ -2165,15 +2165,15 @@
    6
   ],
   "expressions/string/routing_string_opt_in_disabled.sql": [
-   3,
+   4,
    4
   ],
   "expressions/string/routing_string_opt_in_enabled.sql": [
-   3,
+   4,
    4
   ],
   "expressions/string/routing_string_opt_in_opt_in.sql": [
-   2,
+   3,
    3
   ],
   "expressions/string/routing_strings_disabled.sql": [
@@ -2405,7 +2405,7 @@
    56
   ],
   "float_semantics/expressions.sql": [
-   31,
+   33,
    60
   ],
   "float_semantics/keys.sql": [
@@ -2863,7 +2863,7 @@
   "expm1": "same",
   "extract": "partly",
   "factorial": "same",
-  "filter": "missing",
+  "filter": "same",
   "find_in_set": "same",
   "first": "missing",
   "first_value": "partly",
@@ -2879,7 +2879,7 @@
   "from_utc_timestamp": "type",
   "from_xml": "missing",
   "get": "missing",
-  "get_json_object": "missing",
+  "get_json_object": "same",
   "getbit": "same",
   "greatest": "same",
   "grouping": "type",
@@ -3088,7 +3088,7 @@
   "slice": "same",
   "smallint": "same",
   "some": "missing",
-  "sort_array": "missing",
+  "sort_array": "same",
   "soundex": "same",
   "space": "same",
   "spark_partition_id": "missing",

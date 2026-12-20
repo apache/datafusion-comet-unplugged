@@ -904,6 +904,7 @@ dependencies = [
  "chrono",
  "chrono-tz",
  "clap",
+ "comet-unplugged-functions",
  "datafusion",
  "datafusion-spark",
  "datafusion-spark-sql",
@@ -922,6 +923,18 @@ dependencies = [
  "tracing-appender",
  "tracing-subscriber",
  "uuid",
+]
+
+[[package]]
+name = "comet-unplugged-functions"
+version = "0.1.0"
+dependencies = [
+ "arrow",
+ "datafusion-common",
+ "datafusion-doc",
+ "datafusion-expr",
+ "datafusion-macros",
+ "num-traits",
 ]
 
 [[package]]

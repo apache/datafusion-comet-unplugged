@@ -17,7 +17,8 @@ cargo test
 ```
 
 `cargo test --workspace --all-features` also tests `crates/sql`, the [copy](crates/sql/VENDORED.md) of
-datafusion-spark-sql. CI does not.
+datafusion-spark-sql, and `crates/functions`, the [functions](crates/functions/VENDORED.md) that are in pull
+requests to datafusion-spark. CI does not.
 
 ## Comparing with Spark
 

@@ -33,7 +33,7 @@ use ballista_core::object_store::{session_config_with_s3_support, session_state_
 use ballista_core::registry::BallistaFunctionRegistry;
 use datafusion::common::config::Dialect;
 use datafusion::error::Result;
-use datafusion::execution::{SessionState, SessionStateBuilder};
+use datafusion::execution::{FunctionRegistry, SessionState, SessionStateBuilder};
 use datafusion::prelude::{SessionConfig, SessionContext};
 use datafusion_spark::{SessionStateBuilderSpark, SparkOptions};
 
@@ -71,8 +71,15 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
     let mut state = builder.build();
     let extra = functions::spark_extra_functions();
-    for f in extra.into_iter().chain(datetime::datetime_functions()) {
-        datafusion::execution::FunctionRegistry::register_udf(&mut state, f)?;
+    for f in extra
+        .into_iter()
+        .chain(datetime::datetime_functions())
+        .chain(comet_unplugged_functions::scalar_functions())
+    {
+        state.register_udf(f)?;
+    }
+    for f in comet_unplugged_functions::higher_order_functions() {
+        state.register_higher_order_function(f)?;
     }
     let mut state = without_shadowed_functions(state);
     for (name, f) in generate::generator_table_functions() {
@@ -200,6 +207,7 @@ fn with_spark_functions(ctx: SessionContext) -> Result<SessionContext> {
     let spark = spark_session_state(spark_session_config())?;
     let state = SessionStateBuilder::new_from_existing(ctx.state())
         .with_scalar_functions(spark.scalar_functions().values().cloned().collect())
+        .with_higher_order_functions(spark.higher_order_functions().values().cloned().collect())
         .with_aggregate_functions(spark.aggregate_functions().values().cloned().collect())
         .with_window_functions(spark.window_functions().values().cloned().collect())
         .with_table_functions(spark.table_functions().clone())

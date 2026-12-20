@@ -278,3 +278,64 @@ async fn executors_format_times_in_the_session_time_zone() {
         .join("\n")
     );
 }
+
+/// Functions that take a lambda function are registered, and sent to the executors, apart from
+/// the others.
+#[tokio::test]
+async fn executors_run_lambda_functions() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("l.parquet");
+    SessionContext::new()
+        .sql(&format!(
+            "COPY (SELECT column1 AS k, column2 AS xs, column3 AS j FROM (VALUES \
+             (1, [3, 1, 2], '{{\"a\":[1,2]}}'), (2, [1, NULL, 5], '{{\"a\":\"x\"}}'))) \
+             TO '{}' STORED AS PARQUET",
+            path.display()
+        ))
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+
+    let ctx = comet_unplugged::standalone().await.unwrap();
+    ctx.sql(&format!(
+        "CREATE EXTERNAL TABLE l STORED AS PARQUET LOCATION '{}'",
+        path.display()
+    ))
+    .await
+    .unwrap()
+    .collect()
+    .await
+    .unwrap();
+
+    // `k` is a column that the lambda function uses. The GROUP BY adds a shuffle.
+    let plan = comet_unplugged::sql::plan_sql(
+        &ctx.state(),
+        "SELECT k, filter(xs, (x, i) -> x > k OR i = 0) AS f, sort_array(xs, false) AS s, \
+         get_json_object(j, '$.a') AS a, count(*) AS n FROM l \
+         GROUP BY k, filter(xs, (x, i) -> x > k OR i = 0), sort_array(xs, false), \
+         get_json_object(j, '$.a') ORDER BY k",
+    )
+    .await
+    .unwrap();
+    let batches = ctx
+        .execute_logical_plan(plan)
+        .await
+        .unwrap()
+        .collect()
+        .await
+        .unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+---+--------+-----------+-------+---+",
+            "| k | f      | s         | a     | n |",
+            "+---+--------+-----------+-------+---+",
+            "| 1 | [3, 2] | [3, 2, 1] | [1,2] | 1 |",
+            "| 2 | [1, 5] | [5, 1, ]  | x     | 1 |",
+            "+---+--------+-----------+-------+---+",
+        ]
+        .join("\n")
+    );
+}
