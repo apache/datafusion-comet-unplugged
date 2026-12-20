@@ -60,6 +60,14 @@ async fn executors_run_functions() {
         ("max(regexp_extract(concat('n', a), '([0-9]+)'))", "3"),
         ("max(unix_timestamp(concat('197', a), 'yyyy'))", "94694400"),
         ("max(try_add(2147483645, a))", "2147483647"),
+        (
+            "sum(datediff(DATE '2024-01-01' + CAST(a AS INTERVAL DAY), DATE '2024-01-01'))",
+            "6",
+        ),
+        (
+            "max(date_add(DATE '2024-01-01', a) - INTERVAL 1 DAY)",
+            "2024-01-03",
+        ),
         ("max(size(map_concat(map(a, 1), map(-a, 2))))", "2"),
         ("max(mask(concat('A', a)))", "Xn"),
         ("max_by(a, -a)", "1"),
