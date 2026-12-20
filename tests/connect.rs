@@ -7,14 +7,16 @@
 
 use std::collections::HashMap;
 use std::io::Cursor;
+use std::sync::Arc;
 
 use comet_unplugged::connect::proto::expression::{self as pe, literal::LiteralType, ExprType};
 use comet_unplugged::connect::proto::relation::RelType;
 use comet_unplugged::connect::proto::spark_connect_service_client::SparkConnectServiceClient;
 use comet_unplugged::connect::proto::*;
 use comet_unplugged::connect::{Backend, SparkConnectServer};
-use datafusion::arrow::array::RecordBatch;
+use datafusion::arrow::array::{Array, RecordBatch};
 use datafusion::arrow::ipc::reader::StreamReader;
+use datafusion::arrow::util::display::array_value_to_string;
 use datafusion::arrow::util::pretty::pretty_format_batches;
 use tokio::net::TcpListener;
 use tokio_stream::wrappers::TcpListenerStream;
@@ -271,6 +273,90 @@ async fn answers_the_settings_clients_read() {
         .collect();
     assert_eq!(pairs["spark.sql.session.timeZone"].as_deref(), Some("UTC"));
     assert_eq!(pairs["spark.sql.ansi.enabled"].as_deref(), Some("true"));
+}
+
+/// Runs `query` as `spark.sql` does, and returns its rows.
+async fn spark_sql(
+    client: &mut SparkConnectServiceClient<Channel>,
+    query: &str,
+) -> Result<Vec<Vec<String>>, tonic::Status> {
+    let request = ExecutePlanRequest {
+        session_id: SESSION.into(),
+        plan: Some(Plan {
+            op_type: Some(plan::OpType::Command(Command {
+                command_type: Some(command::CommandType::SqlCommand(SqlCommand {
+                    input: Some(sql(query)),
+                    ..Default::default()
+                })),
+            })),
+        }),
+        ..Default::default()
+    };
+    let mut stream = client.execute_plan(request).await?.into_inner();
+    let mut relation = None;
+    while let Some(r) = stream.message().await? {
+        if let Some(execute_plan_response::ResponseType::SqlCommandResult(r)) = r.response_type {
+            relation = r.relation;
+        }
+    }
+    let responses = execute(client, relation.unwrap()).await?;
+    let mut rows = vec![];
+    for batch in batches(&responses) {
+        for row in 0..batch.num_rows() {
+            let value = |c: &Arc<dyn Array>| array_value_to_string(c, row).unwrap();
+            rows.push(batch.columns().iter().map(value).collect());
+        }
+    }
+    Ok(rows)
+}
+
+#[tokio::test]
+async fn set_and_reset_change_the_settings_of_spark() {
+    let mut client = client().await;
+    let ansi = "spark.sql.ansi.enabled";
+    let zone = "spark.sql.session.timeZone";
+    let policy = "spark.sql.mapKeyDedupPolicy";
+    for (query, expected) in [
+        // Any setting can be set, and has its value as it was written.
+        ("SET spark.foo.bar", "spark.foo.bar|<undefined>"),
+        ("SET spark.foo.bar = 'a b'", "spark.foo.bar|'a b'"),
+        ("SET spark.foo.bar", "spark.foo.bar|'a b'"),
+        (&format!("SET {ansi}=FALSE"), &format!("{ansi}|FALSE")),
+        ("SELECT CAST('x' AS INT) IS NULL", "true"),
+        (&format!("RESET {ansi}"), ""),
+        (&format!("SET {ansi}"), &format!("{ansi}|true")),
+        (
+            &format!("SET {policy}=last_win"),
+            &format!("{policy}|last_win"),
+        ),
+        ("SELECT map(1, 2, 1, 3)[1]", "3"),
+        (&format!("SET {zone}=GMT+8"), &format!("{zone}|GMT+8")),
+        ("SELECT hour(TIMESTAMP'2024-01-15 18:30:45Z')", "2"),
+        ("RESET", ""),
+        ("SET spark.foo.bar", "spark.foo.bar|<undefined>"),
+        ("SELECT hour(TIMESTAMP'2024-01-15 18:30:45Z')", "18"),
+    ] {
+        let rows = spark_sql(&mut client, query).await.unwrap();
+        let rows: Vec<_> = rows.iter().map(|r| r.join("|")).collect();
+        assert_eq!(rows.join("\n"), expected, "{query}");
+    }
+    for (query, error) in [
+        ("SELECT CAST('x' AS INT)", "CAST_INVALID_INPUT"),
+        ("SELECT map(1, 2, 1, 3)", "DUPLICATED_MAP_KEY"),
+        (&format!("SET {ansi}=1"), "INVALID_CONF_VALUE.TYPE_MISMATCH"),
+        (&format!("SET {zone}=nope"), "INVALID_CONF_VALUE.TIME_ZONE"),
+        (
+            &format!("SET {policy}=nope"),
+            "INVALID_CONF_VALUE.OUT_OF_RANGE_OF_OPTIONS",
+        ),
+        (
+            "SET spark.sql.warehouse.dir=/tmp",
+            "CANNOT_MODIFY_STATIC_CONFIG",
+        ),
+    ] {
+        let status = spark_sql(&mut client, query).await.unwrap_err();
+        assert!(status.message().contains(error), "{query}: {status:?}");
+    }
 }
 
 fn catalog(cat_type: catalog::CatType) -> Relation {

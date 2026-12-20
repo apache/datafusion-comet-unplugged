@@ -1101,7 +1101,7 @@
    5
   ],
   "expressions/datetime/session_timezone_ids.sql": [
-   1,
+   2,
    5
   ],
   "expressions/datetime/session_timezone_ids_unsupported.sql": [
@@ -1437,7 +1437,7 @@
    4
   ],
   "expressions/map/map_builders_float_key_last_win.sql": [
-   0,
+   4,
    8
   ],
   "expressions/map/map_concat.sql": [
@@ -1465,7 +1465,7 @@
    9
   ],
   "expressions/map/map_from_arrays_dedup_policy.sql": [
-   0,
+   2,
    2
   ],
   "expressions/map/map_from_arrays_nondeterministic_child.sql": [
@@ -1473,7 +1473,7 @@
    5
   ],
   "expressions/map/map_from_arrays_shared_subexpression.sql": [
-   1,
+   3,
    4
   ],
   "expressions/map/map_from_entries.sql": [
@@ -1481,7 +1481,7 @@
    4
   ],
   "expressions/map/map_from_entries_dedup_policy.sql": [
-   0,
+   2,
    2
   ],
   "expressions/map/map_keys.sql": [
@@ -2829,7 +2829,7 @@
   "current_date": "same",
   "current_schema": "same",
   "current_time": "fails",
-  "current_timestamp": "partly",
+  "current_timestamp": "same",
   "current_timezone": "same",
   "current_user": "missing",
   "date": "same",

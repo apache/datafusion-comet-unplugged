@@ -816,8 +816,7 @@ impl Planner {
             return self.aggregate_call("count", vec![lit(1i32)], false, None);
         }
         if (lower == "map" || lower == "create_map") && args.len().is_multiple_of(2) {
-            // Spark's `map(k1, v1, k2, v2)`; DataFusion's `map` takes an array of keys and one
-            // of values.
+            // Spark's `map(k1, v1, k2, v2)`. These take an array of keys and one of values.
             let mut keys = vec![];
             let mut values = vec![];
             for (i, a) in args.iter().enumerate() {
@@ -828,6 +827,11 @@ impl Planner {
                     values.push(e);
                 }
             }
+            let function = if keys.is_empty() {
+                "map"
+            } else {
+                "map_from_arrays"
+            };
             // An empty map is a `map<string,string>`.
             let array = |items: Vec<Expr>| -> Result<Expr> {
                 Ok(if items.is_empty() {
@@ -841,7 +845,7 @@ impl Planner {
                 })
             };
             let (keys, values) = (array(keys)?, array(values)?);
-            return self.function_call("map", vec![keys, values]);
+            return self.function_call(function, vec![keys, values]);
         }
         if lower == "struct" {
             // Spark names a field after its alias or column, else `col{n}`.

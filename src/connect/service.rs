@@ -11,6 +11,7 @@ use datafusion::arrow::datatypes::{DataType, Field, Schema, SchemaRef};
 use datafusion::arrow::ipc::writer::StreamWriter;
 use datafusion::catalog::view::ViewTable;
 use datafusion::error::{DataFusionError, Result};
+use datafusion::logical_expr::{col, lit, LogicalPlan, LogicalPlanBuilder};
 use datafusion::physical_plan::displayable;
 use datafusion::prelude::{DataFrame, SessionContext};
 use futures::{Stream, StreamExt};
@@ -19,7 +20,7 @@ use tokio_stream::wrappers::ReceiverStream;
 use tonic::{Request, Response, Status, Streaming};
 use uuid::Uuid;
 
-use super::config::SessionConf;
+use super::config::{SessionConf, Setting};
 use super::ddl::parse_ddl;
 use super::error::{spark_status, to_status};
 use super::plan::Planner;
@@ -57,8 +58,9 @@ struct Session {
 }
 
 impl Session {
+    /// The session's time zone, as Arrow names it.
     fn time_zone(&self) -> String {
-        SessionConf::get(&self.ctx, "spark.sql.session.timeZone").unwrap_or_else(|| "UTC".into())
+        SessionConf::time_zone(&self.ctx)
     }
 }
 
@@ -115,6 +117,17 @@ impl SparkConnectServer {
         sessions.insert(key, Arc::clone(&session));
         Ok(session)
     }
+}
+
+/// The rows that `SET` returns. `RESET` returns none, and no columns.
+fn settings_plan(shown: Vec<Setting>) -> Result<LogicalPlan> {
+    if shown.is_empty() {
+        return LogicalPlanBuilder::empty(false).build();
+    }
+    let rows = shown.into_iter().map(|(k, v)| vec![lit(k), lit(v)]);
+    LogicalPlanBuilder::values(rows.collect())?
+        .project([col("column1").alias("key"), col("column2").alias("value")])?
+        .build()
 }
 
 /// Builds the responses of one operation.
@@ -268,8 +281,16 @@ impl SparkConnectServer {
                     Some(RelType::Sql(s)) => s.query.clone(),
                     _ => sql.sql.clone(),
                 };
-                let plan = plan_sql(&ctx.state(), &text).await?;
-                let relation = if is_command(&plan) {
+                let setting = match crate::sql::setting(&ctx.state(), &text) {
+                    Some(statement) => SessionConf::run(ctx, &statement)?,
+                    None => None,
+                };
+                let is_setting = setting.is_some();
+                let plan = match setting {
+                    Some(shown) => settings_plan(shown)?,
+                    None => plan_sql(&ctx.state(), &text).await?,
+                };
+                let relation = if is_setting || is_command(&plan) {
                     // Spark runs commands eagerly, and returns their result as a local relation.
                     let df = ctx.execute_logical_plan(plan).await?;
                     let schema = client_schema(df.schema().as_arrow(), &session.time_zone());
@@ -536,7 +557,7 @@ impl SparkConnectService for SparkConnectServer {
             ConfigOp::Set(set) => {
                 for p in set.pairs {
                     SessionConf::set(ctx, &p.key, p.value.as_deref().unwrap_or(""))
-                        .map_err(|e| spark_status(&["org.apache.spark.SparkException"], None, e))?;
+                        .map_err(to_status)?;
                 }
                 vec![]
             }
@@ -577,7 +598,7 @@ impl SparkConnectService for SparkConnectServer {
                 .collect(),
             ConfigOp::Unset(u) => {
                 for k in u.keys {
-                    SessionConf::unset(ctx, &k);
+                    SessionConf::unset(ctx, &k).map_err(to_status)?;
                 }
                 vec![]
             }

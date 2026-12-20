@@ -28,6 +28,25 @@ use crate::interval;
 pub struct SparkOperatorPlanner;
 
 impl ExprPlanner for SparkOperatorPlanner {
+    /// `map(k1, v1, ...)`, which does with keys that are the same what the settings say. DataFusion's
+    /// always fails for them.
+    fn plan_make_map(&self, args: Vec<Expr>) -> Result<PlannerResult<Vec<Expr>>> {
+        // An empty map has no types, which DataFusion's planner takes care of.
+        if args.is_empty() || !args.len().is_multiple_of(2) {
+            return Ok(PlannerResult::Original(args));
+        }
+        let (keys, values): (Vec<_>, Vec<_>) =
+            args.into_iter().enumerate().partition(|(i, _)| i % 2 == 0);
+        let array = |items: Vec<(usize, Expr)>| {
+            let items = items.into_iter().map(|(_, e)| e);
+            datafusion::functions_nested::expr_fn::make_array(items.collect())
+        };
+        Ok(PlannerResult::Planned(
+            datafusion_spark::function::map::map_from_arrays()
+                .call(vec![array(keys), array(values)]),
+        ))
+    }
+
     /// `+`, `-` and `*` of integers, which DataFusion wraps on overflow whatever the ANSI mode, and
     /// `%`, for which a zero divisor is an error in ANSI mode, and gives NULL without it.
     fn plan_binary_op(

@@ -19,8 +19,12 @@ planner, which can plan some of the same syntax with another meaning.
 - A table without a `LOCATION` is kept in the memory of the session. `comet-connect` can query one when it
   runs without a scheduler, but queries on Ballista cannot.
 - DataFusion's `COPY (query) TO` is planned by DataFusion, with the query in it.
-- Settings are DataFusion's and Ballista's (`SET datafusion.execution.enable_ansi_mode = false`), plus
-  the `spark.*` options of datafusion-spark.
+- Through `comet-connect`, `SET` and `RESET` take any setting of Spark, and show it as Spark does. Few have an
+  effect: `spark.sql.ansi.enabled`, `spark.sql.session.timeZone`, `spark.sql.mapKeyDedupPolicy`,
+  `spark.sql.jsonGenerator.ignoreNullFields` and `spark.sql.sources.default`. `SET` without a key shows only
+  the settings that the session changed.
+- `comet-sql` takes DataFusion's and Ballista's settings (`SET datafusion.execution.enable_ansi_mode = false`),
+  the `spark.*` options of datafusion-spark, `spark.sql.ansi.enabled` and `spark.sql.session.timeZone`.
 - A pivot differs from Spark's in two cases. A `NaN` in the list of values gets the rows that have one, where
   Spark gives `NULL`. Binary values are compared by what they contain, as Spark does only from 4.2 on.
 

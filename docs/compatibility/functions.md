@@ -57,7 +57,7 @@ read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`
 | [Collection](#collection) | 5 | 1 |  |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
-| [Date and time](#date-and-time) | 49 | 13 | 3 |  | 7 | 3 | 75 |
+| [Date and time](#date-and-time) | 50 | 12 | 3 |  | 7 | 3 | 75 |
 | [Generator](#generator) | 7 |  |  |  |  | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 6 | 1 |  |  |  |  | 7 |
@@ -73,7 +73,7 @@ read intervals. `from_csv` gives `NULL` for a hexadecimal number such as `0x1p3`
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 365 | 52 | 5 |  | 33 | 60 | 515 |
+| **All** | 366 | 51 | 5 |  | 33 | 60 | 515 |
 
 ## Aggregate
 
@@ -146,14 +146,13 @@ Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double
 
 ## Date and time
 
-Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
+Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timestamp`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
 
 Missing: `time_diff`, `try_make_interval`, `try_to_time`
 
 | Function | Status | Details |
 |---|---|---|
 | `current_time` | Fails | Arrow type Time64(ns) has no Spark type |
-| `current_timestamp` | Partly | 1 of 2 examples. Different type: `timestamp_ntz`, Spark gives `timestamp` |
 | `date_part` | Partly | 4 of 8 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functio... |
 | `date_trunc` | Different type | `timestamp_ntz`, Spark gives `timestamp` |
 | `datepart` | Partly | 4 of 8 examples. Fails: Error during planning: Function 'date\_part' failed to match any signature, errors: Error during planning: Functio... |
