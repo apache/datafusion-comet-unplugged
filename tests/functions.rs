@@ -185,12 +185,12 @@ async fn casts_in_plans_that_were_optimized() {
     ctx.register_parquet("t", path, ParquetReadOptions::default())
         .await
         .unwrap();
-    let plan = plan_sql(
-        &ctx.state(),
-        "SELECT n FROM t WHERE CAST(n AS STRING) = '5'",
-    );
-    let plan = ctx.state().optimize(&plan.await.unwrap()).unwrap();
-    let again = ctx.state().optimize(&plan);
+    let state = ctx.state();
+    let sql = "SELECT n FROM t WHERE CAST(CAST(n AS DOUBLE) AS STRING) = '5.0'";
+    let plan = plan_sql(&state, sql).await.unwrap();
+    let plan = state.optimize(&plan).unwrap();
+    let again = state.optimize(&plan);
     std::fs::remove_dir_all(&dir).unwrap();
-    assert!(format!("{}", again.unwrap().display_indent()).contains("spark_cast"));
+    let again = again.unwrap().display_indent().to_string();
+    assert!(again.contains("spark_cast"), "{again}");
 }

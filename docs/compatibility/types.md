@@ -10,7 +10,7 @@ Spark's data types, the conversions between them, and ANSI mode. [Spark coverage
 the statuses mean.
 
 Literals have Spark's types, so `SELECT 1` is an `int`. Types are mostly coerced by DataFusion's rules, and
-casts are DataFusion's where datafusion-spark does not implement Spark's yet.
+casts are DataFusion's where those are the same as Spark's, and else those of `src/cast.rs`.
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
 
