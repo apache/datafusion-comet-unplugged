@@ -27,7 +27,7 @@
 //! # }
 //! ```
 
-mod coercion;
+pub mod coercion;
 mod expr;
 mod generator;
 mod literal;

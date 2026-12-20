@@ -99,6 +99,8 @@ const FUNCTIONS: &[&str] = &[
 enum To {
     Date,
     Timestamp,
+    /// A `TIMESTAMP`, also from a `TIMESTAMP_NTZ`.
+    Instant,
     Int,
     /// A string, if it is a number, a boolean or a time.
     Text,
@@ -110,6 +112,8 @@ const TEXT: &[To] = &[To::Text, To::Text, To::Text];
 
 const ARGUMENTS: &[(&str, &[To])] = &[
     ("add_months", &[To::Date, To::Int]),
+    ("trunc", &[To::Date, To::Text]),
+    ("date_trunc", &[To::Text, To::Instant]),
     ("array_join", &[To::Texts, To::Text, To::Text]),
     ("ascii", TEXT),
     ("bit_length", TEXT),
@@ -286,10 +290,25 @@ impl Call<'_> {
         let given = self.type_of(&arg)?;
         let is_time = matches!(given, DataType::Date32 | DataType::Timestamp(..));
         Ok(match to {
-            To::Date if given != DataType::Date32 && (is_time || given.is_string()) => {
+            To::Date
+                if given != DataType::Date32
+                    && (is_time || given.is_string() || given.is_null()) =>
+            {
                 cast(arg, DataType::Date32)
             }
             To::Timestamp if given.is_string() || given == DataType::Date32 => {
+                cast(arg, self.timestamp())
+            }
+            To::Instant
+                if given.is_string()
+                    || given.is_null()
+                    || matches!(
+                        given,
+                        DataType::Date32
+                            | DataType::Timestamp(_, None)
+                            | DataType::Timestamp(TimeUnit::Nanosecond, _)
+                    ) =>
+            {
                 cast(arg, self.timestamp())
             }
             To::Int if given.is_string() || matches!(given, DataType::Int8 | DataType::Int16) => {

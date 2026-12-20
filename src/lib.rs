@@ -42,6 +42,7 @@ pub mod time;
 pub mod totals;
 pub mod try_arithmetic;
 pub mod udf;
+pub mod zone;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -51,6 +52,7 @@ use ballista_core::config::{ExecutionMode, BALLISTA_EXECUTION_MODE};
 use ballista_core::object_store::{session_config_with_s3_support, session_state_with_s3_support};
 use ballista_core::registry::BallistaFunctionRegistry;
 use datafusion::common::config::Dialect;
+use datafusion::common::parquet_config::DFTimeUnit;
 use datafusion::error::Result;
 use datafusion::execution::{FunctionRegistry, SessionState, SessionStateBuilder};
 use datafusion::prelude::{SessionConfig, SessionContext};
@@ -69,6 +71,9 @@ pub fn spark_session_config() -> SessionConfig {
     options.catalog.default_schema = "default".to_string();
     options.sql_parser.default_null_ordering = "nulls_min".to_string();
     options.execution.enable_ansi_mode = true;
+    // Spark writes a `timestamp` as an INT96 in UTC, unless told otherwise.
+    options.execution.parquet.coerce_int96 = Some(DFTimeUnit::Microsecond);
+    options.execution.parquet.coerce_int96_tz = Some("UTC".parse().expect("a time zone"));
     config
 }
 
@@ -94,6 +99,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .get_or_insert_with(Vec::new)
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
     // Last, after the rule that coerces arguments.
+    builder = builder.with_analyzer_rule(Arc::new(zone::SessionZone));
     builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
     builder = builder.with_analyzer_rule(Arc::new(lazy::LazyEvaluation));
     builder = builder.with_analyzer_rule(Arc::new(sort_keys::SortKeys));

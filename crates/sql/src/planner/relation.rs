@@ -18,7 +18,7 @@ use datafusion_expr::{
     when,
 };
 
-use super::coercion::widen_decimal_float;
+use super::coercion::widen_operands;
 use super::expr::widened_binary;
 use super::using::{
     QualifiedField, is_internal, key_qualifier, project_visible, visible_fields,
@@ -487,7 +487,7 @@ fn join_using(
         let (key, name) = match join_type {
             JoinType::Right => (right_key, right_field.name()),
             JoinType::Full => {
-                let sides = widen_decimal_float(vec![left_key, right_key], &schema);
+                let sides = widen_operands(vec![left_key, right_key], &schema);
                 let [left_key, right_key]: [Expr; 2] =
                     sides.try_into().expect("two sides");
                 let key = when(left_key.clone().is_not_null(), left_key)

@@ -1269,3 +1269,27 @@ CAST(1.5 AS INTERVAL SECOND) = INTERVAL 1.5 SECONDS => true
 CAST('1 02:03:04' AS INTERVAL DAY TO SECOND) = INTERVAL '1 02:03:04' DAY TO SECOND => true
 CAST('x' AS INTERVAL DAY) => ERROR
 TRY_CAST('x' AS INTERVAL DAY) => NULL
+
+# A date with a timestamp is a timestamp.
+typeof(coalesce(DATE'2024-01-02', TIMESTAMP'2024-01-01 10:00:00')) => timestamp
+typeof(if(true, DATE'2024-01-02', TIMESTAMP_NTZ'2024-01-01 10:00:00')) => timestamp_ntz
+typeof(CASE WHEN true THEN DATE'2024-01-02' ELSE TIMESTAMP'2024-01-01 10:00:00' END) => timestamp
+CAST(nvl(DATE'2024-01-02', TIMESTAMP'2024-01-01 10:00:00') AS STRING) => 2024-01-02 00:00:00
+TIMESTAMP'2024-01-02 00:00:00' IN (DATE'2024-01-02', DATE'2024-01-03') => true
+trunc(TIMESTAMP'2024-01-12 05:00:00', 'MM') => 2024-01-01
+CAST(date_trunc('MONTH', DATE'2024-01-12') AS STRING) => 2024-01-01 00:00:00
+
+# The scheduler takes a cast for Spark's, so these cannot become one.
+unix_date(DATE'1969-12-30') => -2
+unix_seconds(TIMESTAMP'1969-12-31 23:59:58.123456') => -2
+unix_millis(TIMESTAMP'1969-12-31 23:59:58.123456') => -1877
+unix_micros(TIMESTAMP'1970-01-01 00:00:01') => 1000000
+unix_date('2024-01-02') => ERROR
+unix_seconds(1) => ERROR
+CAST(date_trunc('week', TIMESTAMP'2024-08-15 13:45:56.123456') AS STRING) => 2024-08-12 00:00:00
+CAST(date_trunc('millisecond', TIMESTAMP'2024-08-15 13:45:56.123456') AS STRING) => 2024-08-15 13:45:56.123
+hour(date_trunc('HOUR', TIMESTAMP'2024-08-15 13:45:56.123456')) => 13
+date_trunc('nope', TIMESTAMP'2024-08-15 13:45:56.123456') => NULL
+trunc(DATE'2024-08-15', 'quarter') => 2024-07-01
+trunc(DATE'2024-08-15', 'week') => 2024-08-12
+trunc(DATE'2024-08-15', 'day') => NULL

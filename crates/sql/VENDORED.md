@@ -34,6 +34,8 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   Strings and numbers are cast to intervals of days and less here, and not by Arrow.
 - `ORDER BY` looks names up in the select list before the input, also inside an expression. `HAVING` does so
   for names that are not in `GROUP BY`.
+- A `DATE` with a timestamp becomes the type of the timestamp. `planner::coercion` is public, so that Spark
+  Connect widens operands in the same way.
 
 ## Known gaps
 

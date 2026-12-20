@@ -51,6 +51,112 @@ async fn functions_return_what_spark_returns() {
     assert!(wrong.is_empty(), "{}", wrong.join("\n"));
 }
 
+/// An argument, a call with `{}` in its place, and the answer.
+type CallOverColumn = (String, String, String);
+
+/// The calls in `functions.txt`, with one of their arguments replaced with a column.
+fn calls_over_columns() -> Vec<CallOverColumn> {
+    let mut calls = vec![];
+    for line in include_str!("functions.txt").lines() {
+        let Some((expression, answer)) = line.split_once(" => ") else {
+            continue;
+        };
+        let Some((name, rest)) = expression.split_once('(') else {
+            continue;
+        };
+        let is_name = |c: char| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '_';
+        if line.starts_with('#') || expression.contains(" FROM ") || !name.chars().all(is_name) {
+            continue;
+        }
+        // The start and end of each argument in `rest`.
+        let (mut arguments, mut start, mut depth, mut quote) = (vec![], 0, 0, None);
+        let mut characters = rest.char_indices();
+        while let Some((at, c)) = characters.next() {
+            match c {
+                '\\' if quote.is_some() => {
+                    characters.next();
+                }
+                c if quote == Some(c) => quote = None,
+                _ if quote.is_some() => {}
+                '\'' | '"' | '`' => quote = Some(c),
+                '(' | '[' => depth += 1,
+                ')' | ']' if depth > 0 => depth -= 1,
+                ')' => {
+                    arguments.push(start..at);
+                    break;
+                }
+                ',' if depth == 0 => {
+                    arguments.push(start..at);
+                    start = at + 1;
+                }
+                _ => {}
+            }
+        }
+        for argument in arguments.into_iter().take(2) {
+            let value = rest[argument.clone()].trim();
+            if !value.is_empty() && !value.contains("->") && !rest.contains('{') {
+                let (before, after) = (&rest[..argument.start], &rest[argument.end..]);
+                let call = format!("{name}({before} {{}}{after}");
+                calls.push((value.to_string(), call, answer.to_string()));
+            }
+        }
+    }
+    calls
+}
+
+/// The scheduler analyzes and optimizes a plan again, and an executor has its functions by name, so
+/// both can take what an optimizer rule made of a function for another one. Calls with constants
+/// alone do not show that, as they are evaluated before.
+#[tokio::test]
+async fn executors_run_functions_over_columns() {
+    let local = spark_session_state(spark_session_config()).unwrap();
+    let local = SessionContext::new_with_state(local);
+    let mut calls = vec![];
+    for (value, call, answer) in calls_over_columns() {
+        let query = format!("{} FROM VALUES ({value}) t(c)", call.replace("{}", "c"));
+        // Some arguments must be constant.
+        if answer != "ERROR" && evaluate(&local, &query).await == answer {
+            calls.push((value, call, answer));
+        }
+    }
+    assert!(calls.len() > 800, "{} calls", calls.len());
+    let ctx = standalone().await.unwrap();
+    let mut wrong = vec![];
+    for calls in calls.chunks(40) {
+        let list = |f: &dyn Fn(usize, &CallOverColumn) -> String| {
+            let items = calls.iter().enumerate().map(|(i, call)| f(i, call));
+            items.collect::<Vec<_>>().join(", ")
+        };
+        let query = format!(
+            "SELECT {} FROM VALUES ({}) t({})",
+            list(&|i, (_, call, _)| format!("{} AS r{i}", call.replace("{}", &format!("c{i}")))),
+            list(&|_, (value, _, _)| value.clone()),
+            list(&|i, _| format!("c{i}")),
+        );
+        let run = async {
+            let plan = plan_sql(&ctx.state(), &query).await?;
+            ctx.execute_logical_plan(plan).await?.collect().await
+        };
+        let batches = run.await;
+        for (i, (value, call, answer)) in calls.iter().enumerate() {
+            let ours = match &batches {
+                Ok(batches) if batches[0].column(i).logical_null_count() > 0 => "NULL".to_string(),
+                Ok(batches) => array_value_to_string(batches[0].column(i), 0).unwrap(),
+                // One of the calls fails. This finds out which.
+                Err(_) => {
+                    let call = call.replace("{}", "c");
+                    evaluate(&ctx, &format!("{call} FROM VALUES ({value}) t(c)")).await
+                }
+            };
+            if ours != *answer {
+                let call = call.replace("{}", value);
+                wrong.push(format!("{call} => {ours}, and not {answer}"));
+            }
+        }
+    }
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}
+
 /// Executors look functions up by name, so each module has to be registered with them.
 #[tokio::test]
 async fn executors_run_functions() {
