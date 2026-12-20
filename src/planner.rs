@@ -10,12 +10,15 @@
 //! this project uses a version that has it.
 
 use datafusion::arrow::datatypes::DataType;
-use datafusion::common::{plan_err, DFSchema};
+use datafusion::common::{plan_err, DFSchema, ScalarValue};
 use datafusion::error::Result;
-use datafusion::logical_expr::planner::{
-    ExprPlanner, PlannerResult, RawBinaryExpr, RawFieldAccessExpr,
+use datafusion::logical_expr::expr::{
+    AggregateFunction, NullTreatment, WindowFunction, WindowFunctionParams,
 };
-use datafusion::logical_expr::{cast, ExprSchemable, GetFieldAccess};
+use datafusion::logical_expr::planner::{
+    ExprPlanner, PlannerResult, RawAggregateExpr, RawBinaryExpr, RawFieldAccessExpr, RawWindowExpr,
+};
+use datafusion::logical_expr::{cast, lit, Expr, ExprSchemable, GetFieldAccess};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
 
 use crate::functions::{array_item, checked_arithmetic, Arithmetic};
@@ -69,6 +72,59 @@ impl ExprPlanner for SparkOperatorPlanner {
         Ok(PlannerResult::Planned(checked_arithmetic(op).call(args)))
     }
 
+    /// Spark's `ignoreNulls` argument, and the types of Spark's counts, which DataFusion has
+    /// unsigned.
+    fn plan_aggregate(
+        &self,
+        mut expr: RawAggregateExpr,
+    ) -> Result<PlannerResult<RawAggregateExpr>> {
+        let name = expr.func.name().to_string();
+        take_ignore_nulls(&name, &mut expr.args, &mut expr.null_treatment)?;
+        if name == "string_agg" && expr.args.len() == 1 {
+            expr.args.push(lit(""));
+        }
+        // The error that is allowed, which DataFusion does not let one choose.
+        if name == "approx_distinct" {
+            expr.args.truncate(1);
+        }
+        let Some(signed) = signed_type(&name) else {
+            return Ok(PlannerResult::Original(expr));
+        };
+        Ok(PlannerResult::Planned(cast(
+            Expr::AggregateFunction(AggregateFunction::new_udf(
+                expr.func,
+                expr.args,
+                expr.distinct,
+                expr.filter,
+                expr.order_by,
+                expr.null_treatment,
+            )),
+            signed,
+        )))
+    }
+
+    /// As [`Self::plan_aggregate`].
+    fn plan_window(&self, mut expr: RawWindowExpr) -> Result<PlannerResult<RawWindowExpr>> {
+        let name = expr.func_def.name().to_string();
+        take_ignore_nulls(&name, &mut expr.args, &mut expr.null_treatment)?;
+        let Some(signed) = signed_type(&name) else {
+            return Ok(PlannerResult::Original(expr));
+        };
+        let window = Expr::from(WindowFunction {
+            fun: expr.func_def,
+            params: WindowFunctionParams {
+                args: expr.args,
+                partition_by: expr.partition_by,
+                order_by: expr.order_by,
+                window_frame: expr.window_frame,
+                filter: expr.filter,
+                null_treatment: expr.null_treatment,
+                distinct: expr.distinct,
+            },
+        });
+        Ok(PlannerResult::Planned(cast(window, signed)))
+    }
+
     /// `array[index]`, which DataFusion counts from 1, and from the end when it is negative.
     fn plan_field_access(
         &self,
@@ -92,6 +148,39 @@ impl ExprPlanner for SparkOperatorPlanner {
         }
         let args = vec![array, key.as_ref().clone()];
         Ok(PlannerResult::Planned(array_item().call(args)))
+    }
+}
+
+/// Spark's type of a function that returns an unsigned integer in DataFusion.
+fn signed_type(name: &str) -> Option<DataType> {
+    Some(match name {
+        "approx_distinct" | "regr_count" => DataType::Int64,
+        "row_number" | "rank" | "dense_rank" | "ntile" => DataType::Int32,
+        "grouping" => DataType::Int8,
+        _ => return None,
+    })
+}
+
+/// `first(x, true)` is `first(x) IGNORE NULLS`.
+fn take_ignore_nulls(
+    name: &str,
+    args: &mut Vec<Expr>,
+    null_treatment: &mut Option<NullTreatment>,
+) -> Result<()> {
+    if !matches!(name, "first_value" | "last_value") || args.len() != 2 {
+        return Ok(());
+    }
+    match args.pop() {
+        Some(Expr::Literal(ScalarValue::Boolean(Some(ignore)), _)) => {
+            if ignore {
+                *null_treatment = Some(NullTreatment::IgnoreNulls);
+            }
+            Ok(())
+        }
+        _ => plan_err!(
+            "[DATATYPE_MISMATCH.NON_FOLDABLE_INPUT] The argument `ignoreNulls` of {name} must be a \
+             constant boolean. SQLSTATE: 42K09"
+        ),
     }
 }
 

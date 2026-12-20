@@ -70,10 +70,10 @@ planner, which can plan some of the same syntax with another meaning.
 
 | Feature | Status | Details |
 |---|---|---|
-| `PARTITION BY`, `ORDER BY` | Different type | `decimal(20,0)`, Spark gives `int` |
+| `PARTITION BY`, `ORDER BY` | Same as Spark |  |
 | `ROWS` frame | Same as Spark |  |
 | `RANGE` frame | Same as Spark |  |
-| `avg` over a sliding frame | Fails | Aggregate can not be used as a sliding accumulator because `retract_batch` is not implemented: avg(emp.id) ORDER BY [emp.id ASC NULLS FIR... |
+| `avg` over a sliding frame | Same as Spark |  |
 | Named `WINDOW` | Same as Spark |  |
 | `IGNORE NULLS` | Same as Spark |  |
 

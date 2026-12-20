@@ -1137,6 +1137,17 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
         }
 
+        if name == "grouping_id" && !function.distinct && function.filter.is_none() {
+            let Some(grouping) = self.context.get_aggregate_meta("grouping") else {
+                return plan_err!("There is no function grouping");
+            };
+            let (args, _) =
+                self.plan_function_args(&name, &function.args, schema, ctx)?;
+            let grouping =
+                AggregateFunction::new_udf(grouping, args, false, None, vec![], None);
+            return Ok(cast(Expr::AggregateFunction(grouping), DataType::Int64));
+        }
+
         // `array_sort` is a scalar function without a comparator, and not with one.
         if has_lambda(&function.args)
             && let Some(func) = self.context.get_higher_order_meta(&name)
@@ -1212,17 +1223,21 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             let order_by = if function.within_group.is_empty() {
                 vec![]
             } else {
-                if !func.supports_within_group_clause() {
+                // Its order is that of its values, and not an argument.
+                let is_listagg = func.name() == "string_agg";
+                if !is_listagg && !func.supports_within_group_clause() {
                     return plan_err!("WITHIN GROUP is not supported for {name}");
                 }
                 let sorts = self.plan_sort_exprs(&function.within_group, schema, ctx)?;
-                if sorts.len() != 1 {
+                if sorts.len() != 1 && !is_listagg {
                     return plan_err!(
                         "WITHIN GROUP must have exactly one ORDER BY expression"
                     );
                 }
-                args.insert(0, sorts[0].expr.clone());
-                arg_names.insert(0, None);
+                if !is_listagg {
+                    args.insert(0, sorts[0].expr.clone());
+                    arg_names.insert(0, None);
+                }
                 sorts
             };
             let args = resolve_names(

@@ -14,7 +14,7 @@
 use std::sync::Arc;
 
 use arrow::datatypes::{Field, Schema};
-use datafusion_common::tree_node::TreeNodeRecursion;
+use datafusion_common::tree_node::{Transformed, TreeNode, TreeNodeRecursion};
 use datafusion_common::{
     Column, DFSchema, Result, ScalarValue, TableReference, not_impl_err, plan_err,
 };
@@ -345,6 +345,19 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             order_by.extend(exprs.iter().map(|e| SortExpr::new(e.clone(), true, true)));
         }
 
+        // `grouping_id()` is of all the grouping columns.
+        let fill = |e: Expr| fill_grouping_id(e, &group_by);
+        let select_exprs = select_exprs
+            .into_iter()
+            .map(fill)
+            .collect::<Result<Vec<_>>>()?;
+        let having = having.map(fill).transpose()?;
+        let qualify = qualify.map(fill).transpose()?;
+        let order_by = order_by
+            .into_iter()
+            .map(|s| Ok(s.with_expr(fill(s.expr.clone())?)))
+            .collect::<Result<Vec<_>>>()?;
+
         // Aggregation
         let mut aggr_exprs = find_aggregate_exprs(
             select_exprs
@@ -354,6 +367,14 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 .chain(order_by.iter().map(|s| &s.expr)),
         );
         aggr_exprs.dedup();
+        // `HAVING` alone makes the query a global aggregate.
+        if having.is_some()
+            && group_by.is_empty()
+            && aggr_exprs.is_empty()
+            && let Some(count) = self.context.get_aggregate_meta("count")
+        {
+            aggr_exprs.push(count.call(vec![lit(1i64)]));
+        }
         let (plan, mut select_exprs, having, qualify, mut order_by) =
             if !group_by.is_empty() || !aggr_exprs.is_empty() {
                 self.aggregate(
@@ -935,6 +956,25 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
         }
     }
+}
+
+/// Gives the calls of `grouping_id()` in `expr` the grouping columns.
+fn fill_grouping_id(expr: Expr, group_by: &[Expr]) -> Result<Expr> {
+    let filled = expr.transform_up(|e| match e {
+        Expr::AggregateFunction(mut f)
+            if f.func.name() == "grouping" && f.params.args.is_empty() =>
+        {
+            f.params.args = match group_by {
+                [Expr::GroupingSet(sets)] => {
+                    sets.distinct_expr().into_iter().cloned().collect()
+                }
+                plain => plain.to_vec(),
+            };
+            Ok(Transformed::yes(Expr::AggregateFunction(f)))
+        }
+        e => Ok(Transformed::no(e)),
+    })?;
+    Ok(filled.data)
 }
 
 /// Fails if a `GROUP BY` expands to more grouping sets than DataFusion

@@ -15,6 +15,7 @@
 //! [Apache DataFusion Ballista]: https://datafusion.apache.org/ballista/
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
+pub mod aggregates;
 pub mod collections;
 pub mod connect;
 pub mod datetime;
@@ -29,6 +30,7 @@ pub mod regex;
 pub mod sql;
 pub mod strings;
 pub mod time;
+pub mod totals;
 pub mod try_arithmetic;
 pub mod udf;
 
@@ -70,6 +72,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
     let state = session_state_with_s3_support(config)?;
     let mut rules = state.optimizers().to_vec();
     rules.insert(0, Arc::new(optimizer::IsolateVolatileFilters));
+    rules.insert(0, Arc::new(optimizer::WrappingSums));
     let mut physical_rules = state.physical_optimizers().to_vec();
     physical_rules.insert(0, Arc::new(optimizer::StableLambdaVariables));
     let mut builder = SessionStateBuilder::new_from_existing(state)
@@ -94,6 +97,12 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(time::time_functions())
     {
         state.register_udf(f)?;
+    }
+    for f in aggregates::aggregate_functions()
+        .into_iter()
+        .chain(totals::total_functions())
+    {
+        state.register_udaf(f)?;
     }
     let lambda_functions = lambda::lambda_functions();
     for f in comet_unplugged_functions::higher_order_functions()
@@ -121,8 +130,34 @@ const SCALAR_ALIASES: &[(&str, &str)] = &[
 const AGGREGATE_ALIASES: &[(&str, &str)] = &[
     ("avg", "mean"),
     ("approx_distinct", "approx_count_distinct"),
+    ("avg", "try_avg"),
     ("string_agg", "listagg"),
+    ("bool_or", "any"),
+    ("bool_or", "some"),
+    ("bool_and", "every"),
+    ("stddev", "std"),
+    ("var_samp", "variance"),
+    ("var", "variance"),
+    ("first_value", "first"),
+    ("first_value", "any_value"),
+    ("last_value", "last"),
 ];
+const WINDOW_ALIASES: &[(&str, &str)] = &[
+    ("first_value", "first"),
+    ("first_value", "any_value"),
+    ("last_value", "last"),
+];
+
+/// The names that `table` adds to a function, besides those that it has.
+fn aliases_of(
+    table: &[(&'static str, &'static str)],
+    name: &str,
+    has: &[String],
+) -> Vec<&'static str> {
+    let added = table.iter().filter(|(n, _)| *n == name);
+    let added = added.map(|(_, alias)| *alias);
+    added.filter(|a| !has.iter().any(|h| h == a)).collect()
+}
 
 /// Drops each DataFusion function that a Spark function took a name or alias from, such as
 /// DataFusion's `avg`, which kept only its alias `mean`, and `array_has`, which lost its alias
@@ -154,21 +189,27 @@ fn without_shadowed_functions(state: SessionState) -> SessionState {
     let mut aggregate = owning(state.aggregate_functions(), |f| {
         [vec![f.name().to_string()], f.aliases().to_vec()].concat()
     });
-    let window = owning(state.window_functions(), |f| {
+    // Spark's `any_value` is `first_value`, and DataFusion's ignores NULLs.
+    aggregate.retain(|f| f.name() != "any_value");
+    let mut window = owning(state.window_functions(), |f| {
         [vec![f.name().to_string()], f.aliases().to_vec()].concat()
     });
     for f in scalar.iter_mut() {
-        if let Some((_, alias)) = SCALAR_ALIASES.iter().find(|(n, _)| f.name() == *n) {
-            if !f.aliases().iter().any(|a| a == alias) {
-                *f = Arc::new(f.as_ref().clone().with_aliases([*alias]));
-            }
+        let added = aliases_of(SCALAR_ALIASES, f.name(), f.aliases());
+        if !added.is_empty() {
+            *f = Arc::new(f.as_ref().clone().with_aliases(added));
         }
     }
     for f in aggregate.iter_mut() {
-        if let Some((_, alias)) = AGGREGATE_ALIASES.iter().find(|(n, _)| f.name() == *n) {
-            if !f.aliases().iter().any(|a| a == alias) {
-                *f = Arc::new(f.as_ref().clone().with_aliases([*alias]));
-            }
+        let added = aliases_of(AGGREGATE_ALIASES, f.name(), f.aliases());
+        if !added.is_empty() {
+            *f = Arc::new(f.as_ref().clone().with_aliases(added));
+        }
+    }
+    for f in window.iter_mut() {
+        let added = aliases_of(WINDOW_ALIASES, f.name(), f.aliases());
+        if !added.is_empty() {
+            *f = Arc::new(f.as_ref().clone().with_aliases(added));
         }
     }
     SessionStateBuilder::new_from_existing(state)

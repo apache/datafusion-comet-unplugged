@@ -10,7 +10,10 @@ use datafusion::common::config::ConfigOptions;
 use datafusion::common::tree_node::{Transformed, TreeNode};
 use datafusion::common::Column;
 use datafusion::error::Result;
-use datafusion::logical_expr::{col, Expr, LogicalPlan, LogicalPlanBuilder};
+use datafusion::logical_expr::expr_rewriter::NamePreserver;
+use datafusion::logical_expr::{
+    col, Expr, LogicalPlan, LogicalPlanBuilder, WindowFunctionDefinition,
+};
 use datafusion::optimizer::optimizer::ApplyOrder;
 use datafusion::optimizer::{OptimizerConfig, OptimizerRule};
 use datafusion::physical_expr::expressions::{LambdaExpr, LambdaVariable};
@@ -19,6 +22,8 @@ use datafusion::physical_optimizer::PhysicalOptimizerRule;
 use datafusion::physical_plan::filter::{FilterExec, FilterExecBuilder};
 use datafusion::physical_plan::projection::ProjectionExec;
 use datafusion::physical_plan::ExecutionPlan;
+
+use crate::totals::WRAPPING_SUM;
 
 /// Computes a volatile filter predicate, such as `rand(1) < 0.5`, in a projection below the
 /// filter, which then filters on that column. DataFusion's `PushDownFilter` pushes a predicate
@@ -162,5 +167,55 @@ impl PhysicalOptimizerRule for StableLambdaVariables {
 
     fn schema_check(&self) -> bool {
         true
+    }
+}
+
+/// Without ANSI mode, a sum of integers wraps on overflow. Our `sum` fails instead, and cannot see
+/// the mode.
+#[derive(Debug, Default)]
+pub struct WrappingSums;
+
+impl OptimizerRule for WrappingSums {
+    fn name(&self) -> &str {
+        "wrapping_sums"
+    }
+
+    fn apply_order(&self) -> Option<ApplyOrder> {
+        Some(ApplyOrder::TopDown)
+    }
+
+    fn rewrite(
+        &self,
+        plan: LogicalPlan,
+        config: &dyn OptimizerConfig,
+    ) -> Result<Transformed<LogicalPlan>> {
+        let ansi = config.options().execution.enable_ansi_mode;
+        if ansi || !matches!(plan, LogicalPlan::Aggregate(_) | LogicalPlan::Window(_)) {
+            return Ok(Transformed::no(plan));
+        }
+        let wrapping = config
+            .function_registry()
+            .and_then(|r| r.udaf(WRAPPING_SUM).ok());
+        let Some(wrapping) = wrapping else {
+            return Ok(Transformed::no(plan));
+        };
+        let names = NamePreserver::new(&plan);
+        plan.map_expressions(|expr| {
+            let name = names.save(&expr);
+            let expr = expr.transform(|e| {
+                Ok(match e {
+                    Expr::AggregateFunction(mut f) if f.func.name() == "sum" => {
+                        f.func = Arc::clone(&wrapping);
+                        Transformed::yes(Expr::AggregateFunction(f))
+                    }
+                    Expr::WindowFunction(mut f) if f.fun.name() == "sum" => {
+                        f.fun = WindowFunctionDefinition::AggregateUDF(Arc::clone(&wrapping));
+                        Transformed::yes(Expr::WindowFunction(f))
+                    }
+                    e => Transformed::no(e),
+                })
+            })?;
+            Ok(expr.update_data(|e| name.restore(e)))
+        })
     }
 }

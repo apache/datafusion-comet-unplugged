@@ -34,13 +34,17 @@ other than UTC (`zzzz`), and short names of zones that have none in the time zon
 So are the patterns that Spark accepts only with `spark.sql.legacy.timeParserPolicy` set to `LEGACY`, which
 is ignored: parsing is always that of `CORRECTED`.
 
+`percentile_approx` is exact and keeps every value of a group, whatever its accuracy argument.
+`approx_count_distinct` ignores its second argument, and its estimates are not Spark's. Of values that are as
+common, `mode` returns the least, where Spark returns any of them.
+
 [fancy-regex]: https://docs.rs/fancy-regex
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
 
 | Group | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
-| [Aggregate](#aggregate) | 30 | 8 | 3 |  | 10 | 25 | 76 |
+| [Aggregate](#aggregate) | 53 | 11 |  |  | 10 | 2 | 76 |
 | [Array](#array) | 23 | 1 | 1 |  |  |  | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
@@ -61,39 +65,39 @@ is ignored: parsing is always that of `CORRECTED`.
 | [Table](#table) | 1 |  |  |  |  |  | 1 |
 | [URL](#url) | 5 |  |  |  |  |  | 5 |
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
-| [Window](#window) | 4 |  | 2 |  | 3 |  | 9 |
+| [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 318 | 61 | 11 | 2 | 34 | 89 | 515 |
+| **All** | 343 | 64 | 6 | 2 | 34 | 66 | 515 |
 
 ## Aggregate
 
-Same as Spark: `array_agg`, `avg`, `bit_and`, `bit_or`, `bit_xor`, `bool_and`, `bool_or`, `collect_list`, `collect_set`, `corr`, `count`, `covar_pop`, `covar_samp`, `max`, `mean`, `min`, `regr_avgx`, `regr_avgy`, `regr_intercept`, `regr_r2`, `regr_slope`, `regr_sxx`, `regr_sxy`, `regr_syy`, `stddev`, `stddev_pop`, `stddev_samp`, `try_sum`, `var_pop`, `var_samp`
+Same as Spark: `any`, `any_value`, `approx_count_distinct`, `array_agg`, `avg`, `bit_and`, `bit_or`, `bit_xor`, `bitmap_and_agg`, `bitmap_construct_agg`, `bitmap_or_agg`, `bool_and`, `bool_or`, `collect_list`, `collect_set`, `corr`, `count`, `count_if`, `covar_pop`, `covar_samp`, `every`, `first`, `first_value`, `grouping`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `last_value`, `max`, `max_by`, `mean`, `min`, `min_by`, `regr_avgx`, `regr_avgy`, `regr_count`, `regr_intercept`, `regr_r2`, `regr_slope`, `regr_sxx`, `regr_sxy`, `regr_syy`, `skewness`, `some`, `std`, `stddev`, `stddev_pop`, `stddev_samp`, `try_sum`, `var_pop`, `var_samp`, `variance`
 
-Missing: `any`, `approx_percentile`, `approx_top_k`, `bitmap_and_agg`, `bitmap_construct_agg`, `bitmap_or_agg`, `count_if`, `count_min_sketch`, `every`, `first`, `grouping_id`, `histogram_numeric`, `kurtosis`, `last`, `max_by`, `min_by`, `mode`, `percentile`, `percentile_approx`, `percentile_disc`, `skewness`, `some`, `std`, `try_avg`, `variance`
+Missing: `approx_top_k`, `count_min_sketch`
 
 | Function | Status | Details |
 |---|---|---|
-| `any_value` | Partly | 1 of 3 examples. Different result: `5`, Spark gives `NULL` |
-| `approx_count_distinct` | Different type | `decimal(20,0)`, Spark gives `bigint` |
+| `approx_percentile` | Partly | 2 of 4 examples. Different result: `0 years 1 mons`, Spark gives `INTERVAL '1' MONTH` |
 | `approx_top_k_accumulate` | Fails | no function `approx_top_k_estimate` |
 | `approx_top_k_combine` | Fails | no function `approx_top_k_accumulate` |
-| `first_value` | Partly | 2 of 3 examples. Fails: Error during planning: The function 'first\_value' expected 1 arguments but received 2. |
-| `grouping` | Different type | `int`, Spark gives `tinyint` |
 | `hll_sketch_agg` | Fails | no function `hll_sketch_estimate` |
 | `hll_union_agg` | Fails | no function `hll_sketch_agg` |
 | `kll_sketch_agg_bigint` | Fails | no function `kll_sketch_to_string_bigint` |
 | `kll_sketch_agg_double` | Fails | no function `kll_sketch_to_string_double` |
 | `kll_sketch_agg_float` | Fails | no function `kll_sketch_to_string_float` |
-| `last_value` | Partly | 2 of 3 examples. Fails: Error during planning: The function 'last\_value' expected 1 arguments but received 2. |
-| `listagg` | Partly | 1 of 7 examples. Fails: Error during planning: Failed to coerce arguments to satisfy a call to 'string\_agg' function: coercion from Utf8 ... |
-| `median` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'median' failed to match any signature, errors: Error during planning: Function '... |
-| `percentile_cont` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'percentile\_cont' failed to match any signature, errors: Error during planning: F... |
-| `regr_count` | Different type | `decimal(20,0)`, Spark gives `bigint` |
-| `string_agg` | Partly | 1 of 7 examples. Fails: Error during planning: Failed to coerce arguments to satisfy a call to 'string\_agg' function: coercion from Utf8 ... |
+| `listagg` | Partly | 6 of 7 examples. Different result: `ba`, Spark gives `ab` |
+| `median` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'median' user-defined coercion failed with: Error during plannin... |
+| `mode` | Partly | 6 of 8 examples. Different result: `0 years 10 mons`, Spark gives `INTERVAL '10' MONTH` |
+| `percentile` | Partly | 2 of 4 examples. Fails: Error during planning: Execution error: Function 'percentile' user-defined coercion failed with: Error during pla... |
+| `percentile_approx` | Partly | 2 of 4 examples. Different result: `0 years 1 mons`, Spark gives `INTERVAL '1' MONTH` |
+| `percentile_cont` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'percentile\_cont' user-defined coercion failed with: Error durin... |
+| `percentile_disc` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'percentile\_disc' user-defined coercion failed with: Error durin... |
+| `string_agg` | Partly | 6 of 7 examples. Different result: `ba`, Spark gives `ab` |
 | `sum` | Partly | 2 of 3 examples. Fails: Execution error: [return\_type] SUM not supported for Null |
 | `theta_intersection_agg` | Fails | no function `theta_sketch_agg` |
 | `theta_sketch_agg` | Fails | no function `theta_sketch_estimate` |
 | `theta_union_agg` | Fails | no function `theta_sketch_agg` |
+| `try_avg` | Partly | 2 of 3 examples. Fails: Error during planning: Function 'avg' failed to match any signature, errors: Error during planning: Function 'avg... |
 
 ## Array
 
@@ -313,15 +317,13 @@ Missing: `parse_json`, `schema_of_variant`, `schema_of_variant_agg`, `to_variant
 
 ## Window
 
-Same as Spark: `cume_dist`, `lag`, `lead`, `nth_value`
+Same as Spark: `cume_dist`, `lag`, `lead`, `nth_value`, `ntile`, `row_number`
 
 | Function | Status | Details |
 |---|---|---|
 | `dense_rank` | Fails | The function 'dense\_rank' expected zero argument but received 1. |
-| `ntile` | Different type | `decimal(20,0)`, Spark gives `int` |
 | `percent_rank` | Fails | The function 'percent\_rank' expected zero argument but received 1. |
 | `rank` | Fails | The function 'rank' expected zero argument but received 1. |
-| `row_number` | Different type | `decimal(20,0)`, Spark gives `int` |
 
 ## XML
 
