@@ -42,11 +42,11 @@ use crate::ast::{
 };
 
 /// The clauses of a query that apply to its body.
-struct Organization<'q> {
-    order_by: &'q [OrderByExpr],
-    distribute_by: &'q [ast::Expr],
-    cluster_by: bool,
-    windows: &'q [NamedWindow],
+pub(crate) struct Organization<'q> {
+    pub(crate) order_by: &'q [OrderByExpr],
+    pub(crate) distribute_by: &'q [ast::Expr],
+    pub(crate) cluster_by: bool,
+    pub(crate) windows: &'q [NamedWindow],
 }
 
 impl<'q> Organization<'q> {
@@ -59,7 +59,7 @@ impl<'q> Organization<'q> {
         }
     }
 
-    fn none() -> Organization<'static> {
+    pub(crate) fn none() -> Organization<'static> {
         Organization {
             order_by: &[],
             distribute_by: &[],
@@ -245,7 +245,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         }
     }
 
-    fn plan_select(
+    pub(crate) fn plan_select(
         &self,
         select: &Select,
         organization: &Organization<'_>,
@@ -281,9 +281,6 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
             plan = LogicalPlanBuilder::from(plan).filter(predicate)?.build()?;
         }
-        let base = plan;
-        let base_schema = Arc::clone(base.schema());
-
         // The select list
         let wildcard = [SelectItem::Wildcard(Wildcard {
             qualifier: None,
@@ -294,7 +291,33 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         } else {
             &select.projection[..]
         };
-        let select_exprs = self.plan_select_items(items, &base, &mut ctx)?;
+        let (base, select_exprs) = match self.generator_item(items)? {
+            None => {
+                let exprs = self.plan_select_items(items, &plan, &mut ctx)?;
+                (plan, exprs)
+            }
+            Some(generator) => {
+                let aggregates = select.group_by.is_some() || select.having.is_some();
+                let planned = match aggregates {
+                    true => None,
+                    false => {
+                        self.plan_generator_items(items, generator, &plan, &mut ctx)?
+                    }
+                };
+                let Some(planned) = planned else {
+                    return self.plan_generator_of_query(
+                        select,
+                        generator,
+                        &plan,
+                        organization,
+                        outer,
+                        &mut ctx,
+                    );
+                };
+                planned
+            }
+        };
+        let base_schema = Arc::clone(base.schema());
 
         // GROUP BY, HAVING, QUALIFY and ORDER BY may refer to select aliases.
         for expr in &select_exprs {
@@ -478,8 +501,8 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     });
                 }
                 SelectItem::MultiAlias { expr, .. } => {
-                    return not_impl_err!(
-                        "Generators with several aliases, such as {expr} AS (...), are not supported"
+                    return plan_err!(
+                        "{expr} is not a generator, so it cannot have several aliases"
                     );
                 }
                 SelectItem::Wildcard(wildcard) => {
@@ -696,7 +719,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
 
     /// `ORDER BY` items for the output of a set operation or other query
     /// body, where ordinals refer to output columns.
-    fn plan_output_order_by(
+    pub(crate) fn plan_output_order_by(
         &self,
         plan: &LogicalPlan,
         items: &[OrderByExpr],
@@ -1016,7 +1039,7 @@ fn set_operation(
     }
 }
 
-fn sort(plan: LogicalPlan, sorts: Vec<SortExpr>) -> Result<LogicalPlan> {
+pub(crate) fn sort(plan: LogicalPlan, sorts: Vec<SortExpr>) -> Result<LogicalPlan> {
     if sorts.is_empty() {
         return Ok(plan);
     }

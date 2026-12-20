@@ -1,0 +1,97 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Queries with generators, and the rows that Spark gives, sorted.
+SELECT explode(array(1,2,3)) => 1; 2; 3
+SELECT explode(array(1,2,3)) AS x => 1; 2; 3
+SELECT id, explode(a) FROM VALUES (1, array(1,2)),(2, array()),(3, NULL),(4, array(NULL)) t(id,a) => 1, 1; 1, 2; 4, NULL
+SELECT id, explode_outer(a) v FROM VALUES (1, array(1,2)),(2, array()),(3, NULL),(4, array(NULL)) t(id,a) => 1, 1; 1, 2; 2, NULL; 3, NULL; 4, NULL
+SELECT id, posexplode(a) FROM VALUES (1, array(1,2)),(2, array()),(3, NULL),(4, array(NULL)) t(id,a) => 1, 0, 1; 1, 1, 2; 4, 0, NULL
+SELECT id, posexplode_outer(a) AS (p, v) FROM VALUES (1, array(1,2)),(2, array()),(3, NULL),(4, array(NULL)) t(id,a) => 1, 0, 1; 1, 1, 2; 2, NULL, NULL; 3, NULL, NULL; 4, 0, NULL
+SELECT explode(map('a', 1, 'b', NULL)) => a, 1; b, NULL
+SELECT explode(map('a', 1, 'b', NULL)) AS (k, v) => a, 1; b, NULL
+SELECT explode(map('a', 1)) AS k => ERROR
+SELECT posexplode(map('a', 1, 'b', NULL)) => 0, a, 1; 1, b, NULL
+SELECT id, explode_outer(m) FROM VALUES (1, map('a',1)),(2, map()),(3, NULL) t(id,m) => 1, a, 1; 2, NULL, NULL; 3, NULL, NULL
+SELECT id, posexplode_outer(m) FROM VALUES (1, map('a',1)),(2, map()),(3, NULL) t(id,m) => 1, 0, a, 1; 2, NULL, NULL, NULL; 3, NULL, NULL, NULL
+SELECT inline(array(struct(1, 'a'), struct(2, 'b'))) => 1, a; 2, b
+SELECT inline(array(named_struct('x', 1, 'y', 'a'), NULL)) => 1, a; NULL, NULL
+SELECT id, inline_outer(a) AS (p, q) FROM VALUES (1, array(struct(1,'x'), NULL)),(2, array()),(3, NULL) t(id,a) => 1, 1, x; 1, NULL, NULL; 2, NULL, NULL; 3, NULL, NULL
+SELECT stack(2, 1, 2, 3) => 1, 2; 3, NULL
+SELECT stack(2, 1, 'a', 3) AS (n, s) => 1, a; 3, NULL
+SELECT id, stack(2, id, id + 1) AS v FROM VALUES (1),(10) t(id) => 1, 1; 1, 2; 10, 10; 10, 11
+SELECT stack(0, 1) => ERROR
+SELECT stack(2) => ERROR
+SELECT stack(id, 1) FROM VALUES (1) t(id) => ERROR
+SELECT stack(2, 1, 'a', 'b', 2) => ERROR
+SELECT *, explode(a) AS e FROM VALUES (1, array(1,2)) t(id,a) => 1, [1, 2], 1; 1, [1, 2], 2
+SELECT explode(a) AS e, t.* FROM VALUES (1, array(1,2)) t(id,a) => 1, 1, [1, 2]; 2, 1, [1, 2]
+SELECT id, explode(a) AS e FROM VALUES (1, array(3,2)),(2, array(9)) t(id,a) ORDER BY e DESC => 1, 2; 1, 3; 2, 9
+SELECT id, explode(a) FROM VALUES (1, array(3,2)),(2, array(9)) t(id,a) ORDER BY col DESC => 1, 2; 1, 3; 2, 9
+SELECT id, explode(a) AS e FROM VALUES (1, array(3,2)),(2, array(9)) t(id,a) ORDER BY 2 LIMIT 2 => 1, 2; 1, 3
+SELECT DISTINCT explode(array(1,1,2)) AS e => 1; 2
+SELECT explode(array(1,2)) + 1 => ERROR
+SELECT explode(explode(array(array(1,2)))) => ERROR
+SELECT explode(1) => ERROR
+SELECT explode('a') => ERROR
+SELECT explode(NULL) => ERROR
+SELECT explode_outer(NULL) => ERROR
+SELECT explode(array()) => 
+SELECT explode_outer(array()) => NULL
+SELECT explode() => ERROR
+SELECT explode(array(1), array(2)) => ERROR
+SELECT inline(array(1)) => ERROR
+SELECT k, explode(collect_list(v)) AS e FROM VALUES ('a',1),('a',2),('b',3) t(k,v) GROUP BY k ORDER BY k, e => a, 1; a, 2; b, 3
+SELECT explode(array_sort(collect_list(v))) AS e, count(*) FROM VALUES ('a',1),('a',2),('b',3) t(k,v) => 1, 3; 2, 3; 3, 3
+SELECT count(*) AS c, explode(array(1,2)) AS e FROM VALUES ('a',1),('a',2),('b',3) t(k,v) => 3, 1; 3, 2
+SELECT k, stack(2, 'sum', sum(v), 'max', max(v)) AS (n, x) FROM VALUES ('a',1),('a',2),('b',3) t(k,v) GROUP BY k HAVING sum(v) > 2 ORDER BY k, n => ERROR
+SELECT k, explode(array(1,2)) e, row_number() OVER (ORDER BY k) r FROM VALUES ('a'),('b') t(k) => a, 1, 1; a, 2, 2; b, 1, 3; b, 2, 4
+SELECT explode(array(row_number() OVER (ORDER BY k), 7)) e, k FROM VALUES ('a'),('b') t(k) => ERROR
+SELECT k, explode(array(v, v + 1)) AS e FROM VALUES ('a',1),('a',2) t(k,v) WHERE v > 1 => a, 2; a, 3
+SELECT e FROM (SELECT explode(array(1,2,3)) AS e) WHERE e > 1 => 2; 3
+SELECT sum(e) FROM (SELECT explode(sequence(1, 100)) AS e) => 5050
+SELECT id, e FROM VALUES (1, array(1,2)),(2, array()),(3, NULL) t(id,a) LATERAL VIEW explode(a) v AS e => 1, 1; 1, 2
+SELECT id, e FROM VALUES (1, array(1,2)),(2, array()),(3, NULL) t(id,a) LATERAL VIEW OUTER explode(a) v AS e => 1, 1; 1, 2; 2, NULL; 3, NULL
+SELECT id, p, e FROM VALUES (1, array(1,2)),(2, array()),(3, NULL) t(id,a) LATERAL VIEW OUTER posexplode(a) v AS p, e => 1, 0, 1; 1, 1, 2; 2, NULL, NULL; 3, NULL, NULL
+SELECT id, v.col FROM VALUES (1, array(1,2)) t(id,a) LATERAL VIEW explode(a) v => 1, 1; 1, 2
+SELECT * FROM VALUES (1, array(1,2)) t(id,a) LATERAL VIEW posexplode(a) v => 1, [1, 2], 0, 1; 1, [1, 2], 1, 2
+SELECT * FROM VALUES (1) t(id) LATERAL VIEW explode(array(1,2)) a AS x LATERAL VIEW explode(array(x, x * 10)) b AS y => 1, 1, 1; 1, 1, 10; 1, 2, 2; 1, 2, 20
+SELECT * FROM VALUES (1) t(id) LATERAL VIEW stack(2, 1, 2, 3, 4) s => 1, 1, 2; 1, 3, 4
+SELECT * FROM VALUES (1) t(id) LATERAL VIEW inline(array(struct(1,'a'), struct(2,'b'))) s AS i, j WHERE i > 1 => 1, 2, b
+SELECT x, count(*) FROM VALUES (1, array(1,2)),(2, array(2)) t(id,a) LATERAL VIEW explode(a) v AS x GROUP BY x ORDER BY x => 1, 1; 2, 2
+SELECT x, explode(array(x, 0)) AS y FROM VALUES (1) t(id) LATERAL VIEW explode(array(1,2)) a AS x => 1, 0; 1, 1; 2, 0; 2, 2
+SELECT * FROM explode(array(1,2)) => 1; 2
+SELECT * FROM explode(array(1,2)) AS e(x) => 1; 2
+SELECT * FROM posexplode_outer(array()) => NULL, NULL
+SELECT * FROM VALUES (1, array(1,2)),(2, array()) t(id,a), LATERAL explode(a) AS e(x) => 1, [1, 2], 1; 1, [1, 2], 2
+SELECT * FROM VALUES (1, array(1,2)),(2, array()) t(id,a), LATERAL explode(t.a) => 1, [1, 2], 1; 1, [1, 2], 2
+SELECT * FROM VALUES (1, array(1,2)),(2, array()) t(id,a) CROSS JOIN LATERAL posexplode(a) AS e(p, x) => 1, [1, 2], 0, 1; 1, [1, 2], 1, 2
+SELECT * FROM VALUES (1) t(id) WHERE explode(array(1)) = 1 => ERROR
+SELECT explode(array(array(1,2), array(3))) AS a => [1, 2]; [3]
+SELECT s.x FROM (SELECT explode(array(struct(1 AS x, 2 AS y))) AS s) => 1
+SELECT explode(split('a,b,c', ',')) AS w => a; b; c
+SELECT transform(collect_list(e), x -> x + 1) FROM (SELECT explode(array(1,2)) AS e) => [2, 3]
+SELECT (SELECT max(e) FROM (SELECT explode(array(1,5)) AS e)) => 5
+WITH x AS (SELECT explode(array(1,2)) AS e) SELECT a.e, b.e FROM x a JOIN x b ON a.e = b.e => 1, 1; 2, 2
+SELECT explode(array(1,2)) AS e UNION ALL SELECT 3 => 1; 2; 3
+SELECT id FROM VALUES (1),(5) t(id) WHERE id IN (SELECT explode(array(1,2))) => 1
+SELECT explode(concat(a, b)) FROM VALUES (array(1), array(2)),(NULL, array(3)) t(a,b) => 1; 2
+SELECT id, p1, p2, y FROM VALUES (1, array(array(10, 20), array(), array(30))),(2, array(array(), NULL)),(3, array()),(4, NULL) t(id, arrs) LATERAL VIEW OUTER posexplode(arrs) t1 AS p1, x LATERAL VIEW OUTER posexplode(x) t2 AS p2, y => 1, 0, 0, 10; 1, 0, 1, 20; 1, 1, NULL, NULL; 1, 2, 0, 30; 2, 0, NULL, NULL; 2, 1, NULL, NULL; 3, NULL, NULL, NULL; 4, NULL, NULL, NULL
+SELECT id, x, y FROM VALUES (1, array(array(10, 20), array(), array(30))),(2, array(array(), NULL)),(3, array()),(4, NULL) t(id, arrs) LATERAL VIEW OUTER explode(arrs) t1 AS x LATERAL VIEW OUTER explode(x) t2 AS y => 1, [10, 20], 10; 1, [10, 20], 20; 1, [30], 30; 1, [], NULL; 2, NULL, NULL; 2, [], NULL; 3, NULL, NULL; 4, NULL, NULL
+SELECT id, x FROM VALUES (1, array(array(10, 20), array(), NULL)) t(id, arrs) LATERAL VIEW explode(arrs) t1 AS x => 1, NULL; 1, [10, 20]; 1, []
+SELECT explode(collection => array(10, 20)) => 10; 20
+SELECT * FROM posexplode(collection => array(10,20)) => 0, 10; 1, 20
+SELECT * FROM explode(collection => array(10,20)) AS t(x) => 10; 20
+SELECT * FROM stack(2, 1, 2, 3) => 1, 2; 3, NULL
+SELECT stack(1 + 1, 5, 6) => 5; 6
+SELECT * FROM inline(array(struct(1, 'a'), struct(2, 'b'))) => 1, a; 2, b
+SELECT * FROM explode_outer(array()) e => NULL
+SELECT e.col FROM explode(array(1)) e => 1
+SELECT explode.col FROM explode(array(1)) => ERROR
+SELECT stack(2, 1, 2L) => ERROR
+SELECT stack(2, NULL, 'a') => NULL; a
+SELECT stack(2, 1.5, 2.25) => ERROR
+SELECT posexplode(array(array(1,2), array(3))) => 0, [1, 2]; 1, [3]
+SELECT posexplode_outer(array(array(), array())) => 0, []; 1, []
+SELECT explode_outer(array(array())) => []

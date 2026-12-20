@@ -13,13 +13,14 @@ use datafusion::arrow::datatypes::{DataType, Field, TimeUnit};
 use datafusion::common::config::ConfigOptions;
 use datafusion::common::{plan_err, DFSchema, Result, ScalarValue};
 use datafusion::functions::expr_fn::{coalesce, current_date, date_part, now, nullif};
-use datafusion::logical_expr::planner::PlannerResult;
+use datafusion::logical_expr::planner::{ContextProvider, PlannerResult};
 use datafusion::logical_expr::{
-    binary_expr, cast, lit, Case, Expr, ExprSchemable, Operator, ScalarUDF,
+    binary_expr, cast, lit, Case, Expr, ExprSchemable, LogicalPlan, Operator, ScalarUDF,
 };
-use datafusion_spark_sql::planner::PlannerExtension;
+use datafusion_spark_sql::planner::{Generated, PlannerExtension};
 
 use crate::connect::catalog_string;
+use crate::generate::{Generator, GENERATORS};
 use crate::{collections, strings, time, try_arithmetic};
 
 /// Plans the functions of this module. Each has no entry among the functions of the session, except
@@ -29,6 +30,7 @@ pub struct Expander;
 
 const FUNCTIONS: &[&str] = &[
     "array_prepend",
+    "concat",
     "convert_timezone",
     "curdate",
     "current_catalog",
@@ -162,6 +164,32 @@ impl PlannerExtension for Expander {
             return Ok(PlannerResult::Original(args));
         }
         call.expand(args)
+    }
+
+    fn is_generator(&self, name: &str) -> bool {
+        GENERATORS.contains(&name)
+    }
+
+    fn plan_generator(
+        &self,
+        name: &str,
+        args: Vec<Expr>,
+        outer: bool,
+        input: LogicalPlan,
+        context: &dyn ContextProvider,
+    ) -> Result<Generated> {
+        let functions = |name: &str| context.get_function_meta(name);
+        let generator = Generator::try_new(name, args, input.schema(), &functions)?;
+        let Some(generator) = generator else {
+            return plan_err!("{name} is not a generator");
+        };
+        let generator = if outer {
+            generator.or_null()
+        } else {
+            generator
+        };
+        let (plan, columns) = generator.unnest(input, &functions)?;
+        Ok(Generated { plan, columns })
     }
 }
 
@@ -319,6 +347,7 @@ impl Call<'_> {
                 function.call(vec![arg])
             }
             "array_prepend" => return self.array_prepend(args),
+            "concat" => return collections::concat_arrays(args, self.schema),
             "decode" if args.len() != 2 => self.decode_cases(args)?,
             "map_contains_key" => {
                 let [map, key] = self.take(args)?;

@@ -44,6 +44,15 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         };
         let mut plan = self.plan_table_with_joins(first, ctx)?;
         for relation in relations {
+            if let Some(generated) =
+                self.plan_lateral_function(&plan, &relation.relation, ctx)?
+            {
+                plan = generated;
+                for join in &relation.joins {
+                    plan = self.plan_join(plan, join, ctx)?;
+                }
+                continue;
+            }
             let right = self.plan_table_with_joins(relation, ctx)?;
             plan = LogicalPlanBuilder::from(plan).cross_join(right)?.build()?;
         }
@@ -68,6 +77,12 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         join: &ast::Join,
         ctx: &mut PlannerContext,
     ) -> Result<LogicalPlan> {
+        if matches!(join.constraint, JoinConstraint::None)
+            && matches!(join.kind, JoinKind::Inner | JoinKind::Cross)
+            && let Some(plan) = self.plan_lateral_function(&left, &join.relation, ctx)?
+        {
+            return Ok(plan);
+        }
         let right = self.plan_table_factor(&join.relation, ctx)?;
         let join_type = match join.kind {
             JoinKind::Inner | JoinKind::Cross => JoinType::Inner,
@@ -110,6 +125,27 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         } else {
             builder.join_on(right, join_type, [lit(true)])?.build()
         }
+    }
+
+    /// Plans `LATERAL generator(...)` beside `left`. `None` if `factor` is
+    /// something else.
+    fn plan_lateral_function(
+        &self,
+        left: &LogicalPlan,
+        factor: &TableFactor,
+        ctx: &mut PlannerContext,
+    ) -> Result<Option<LogicalPlan>> {
+        let TableFactor::Function {
+            lateral: true,
+            name,
+            args,
+            alias,
+        } = factor
+        else {
+            return Ok(None);
+        };
+        let alias = alias.clone().unwrap_or_else(no_alias);
+        self.plan_lateral_generator(left.clone(), (name, args), false, &alias, ctx)
     }
 
     /// Plans a relation in a `FROM` clause.
@@ -155,6 +191,15 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             } => {
                 if *lateral {
                     return not_impl_err!("LATERAL table functions are not supported");
+                }
+                if self.is_generator(name) {
+                    let alias = alias.clone().unwrap_or_else(no_alias);
+                    let one_row = LogicalPlanBuilder::empty(true).build()?;
+                    let call = (name, args.as_slice());
+                    let planned =
+                        self.plan_lateral_generator(one_row, call, false, &alias, ctx)?;
+                    return planned
+                        .ok_or_else(|| plan_datafusion_err!("not a generator"));
                 }
                 let plan = self.plan_table_function(name, args, ctx)?;
                 self.apply_table_alias(plan, alias.as_ref())
@@ -328,6 +373,18 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         let ast::Expr::Function(function) = &view.function else {
             return plan_err!("LATERAL VIEW requires a generator function");
         };
+        let alias = TableAlias {
+            name: view.table_alias.clone(),
+            columns: view.column_aliases.clone(),
+        };
+        let call = (&function.name, function.args.as_slice());
+        if self.is_generator(call.0) {
+            let planned =
+                self.plan_lateral_generator(plan, call, view.outer, &alias, ctx)?;
+            return planned.ok_or_else(|| plan_datafusion_err!("not a generator"));
+        }
+
+        // Without an extension, `explode` of arrays.
         let name = function.name.to_string().to_lowercase();
         let outer = view.outer || name == "explode_outer";
         if name != "explode" && name != "explode_outer" {
@@ -381,6 +438,13 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             col(Column::from_name(internal)).alias_qualified(qualifier, column_name),
         );
         LogicalPlanBuilder::from(plan).project(projection)?.build()
+    }
+}
+
+fn no_alias() -> TableAlias {
+    TableAlias {
+        name: None,
+        columns: vec![],
     }
 }
 

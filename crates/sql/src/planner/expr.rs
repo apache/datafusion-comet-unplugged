@@ -529,6 +529,12 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             }
             BinaryOp::Modulo => Operator::Modulo,
             BinaryOp::StringConcat => {
+                let args = vec![left.clone(), right.clone()];
+                if let PlannerResult::Planned(concat) =
+                    self.plan_extension_function("concat", args, schema)?
+                {
+                    return Ok(concat);
+                }
                 return Ok(self
                     .call_function("concat", vec![left.clone(), right.clone()])
                     .unwrap_or_else(|| binary(left, Operator::StringConcat, right)));

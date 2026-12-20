@@ -5,6 +5,8 @@
 //! `select` and `withColumn`, with Spark's generators (`explode`, `posexplode`, `inline` and their
 //! `_outer` forms) and window functions.
 
+use std::sync::Arc;
+
 use datafusion::arrow::datatypes::DataType;
 use datafusion::common::{Column, DFSchema, ScalarValue};
 use datafusion::error::{DataFusionError, Result};
@@ -13,8 +15,8 @@ use datafusion::logical_expr::expr::{
 };
 use datafusion::logical_expr::planner::{PlannerResult, RawWindowExpr};
 use datafusion::logical_expr::{
-    lit, Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, WindowFrame, WindowFrameBound,
-    WindowFrameUnits,
+    lit, Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, ScalarUDF, WindowFrame,
+    WindowFrameBound, WindowFrameUnits,
 };
 use datafusion::prelude::DataFrame;
 
@@ -36,6 +38,10 @@ fn plan_err<T>(msg: impl Into<String>) -> Result<T> {
 }
 
 impl Planner {
+    fn functions(&self) -> impl Fn(&str) -> Option<Arc<ScalarUDF>> + '_ {
+        |name| self.state.scalar_functions().get(name).cloned()
+    }
+
     /// The generator `e` calls, if it is one, possibly under an alias.
     pub(super) fn generator(&self, e: &Expression, schema: &DFSchema) -> Result<Option<Generator>> {
         let (inner, names) = match &e.expr_type {
@@ -56,12 +62,7 @@ impl Planner {
             .iter()
             .map(|a| self.expr(a, schema))
             .collect::<Result<Vec<_>>>()?;
-        let generator = Generator::try_new(
-            &f.function_name,
-            args,
-            schema,
-            self.state.scalar_functions(),
-        )?;
+        let generator = Generator::try_new(&f.function_name, args, schema, &self.functions())?;
         Ok(generator.map(|mut g| {
             g.names = names;
             g
@@ -181,7 +182,7 @@ impl Planner {
         else {
             unreachable!("unnest is called with a generator");
         };
-        let (plan, outputs) = g.unnest(input, self.state.scalar_functions())?;
+        let (plan, outputs) = g.unnest(input, &self.functions())?;
         let mut exprs = vec![];
         for item in items {
             match item {

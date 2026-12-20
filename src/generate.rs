@@ -8,7 +8,6 @@
 //! A table function returns a view, which the SQL planner inlines, so a plan that uses one holds
 //! only DataFusion's own nodes and Ballista can send it to its executors.
 
-use std::collections::HashMap;
 use std::sync::Arc;
 
 use datafusion::arrow::datatypes::DataType;
@@ -18,9 +17,11 @@ use datafusion::datasource::ViewTable;
 use datafusion::error::{DataFusionError, Result};
 use datafusion::functions::core::expr_fn::get_field;
 use datafusion::logical_expr::expr::ScalarFunction;
+use datafusion::logical_expr::simplify::SimplifyContext;
 use datafusion::logical_expr::{
     cast, lit, Case, Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder, ScalarUDF,
 };
+use datafusion::optimizer::simplify_expressions::ExprSimplifier;
 
 const GENERATED: &str = "__generated";
 const POSITION: &str = "__generated_pos";
@@ -40,18 +41,12 @@ fn plan_err<T>(msg: impl Into<String>) -> Result<T> {
     Err(DataFusionError::Plan(msg.into()))
 }
 
-fn scalar(
-    functions: &HashMap<String, Arc<ScalarUDF>>,
-    name: &str,
-    args: Vec<Expr>,
-) -> Result<Expr> {
-    let f = functions
-        .get(name)
-        .ok_or_else(|| DataFusionError::Plan(format!("no function {name}")))?;
-    Ok(Expr::ScalarFunction(ScalarFunction::new_udf(
-        Arc::clone(f),
-        args,
-    )))
+/// Finds scalar functions by name.
+pub type Functions<'a> = dyn Fn(&str) -> Option<Arc<ScalarUDF>> + 'a;
+
+fn scalar(functions: &Functions<'_>, name: &str, args: Vec<Expr>) -> Result<Expr> {
+    let f = functions(name).ok_or_else(|| DataFusionError::Plan(format!("no function {name}")))?;
+    Ok(Expr::ScalarFunction(ScalarFunction::new_udf(f, args)))
 }
 
 /// A call of a generator.
@@ -74,7 +69,7 @@ impl Generator {
         function: &str,
         args: Vec<Expr>,
         schema: &DFSchema,
-        functions: &HashMap<String, Arc<ScalarUDF>>,
+        functions: &Functions<'_>,
     ) -> Result<Option<Self>> {
         let function = function.to_ascii_lowercase();
         let (with_position, outer) = match function.as_str() {
@@ -100,6 +95,12 @@ impl Generator {
         }))
     }
 
+    /// Keeps a row of NULLs where there are no elements.
+    pub fn or_null(mut self) -> Self {
+        self.outer = true;
+        self
+    }
+
     fn is_inline(&self) -> bool {
         self.function.starts_with("inline") || self.function == "stack"
     }
@@ -109,7 +110,7 @@ impl Generator {
     pub fn unnest(
         &self,
         input: LogicalPlan,
-        functions: &HashMap<String, Arc<ScalarUDF>>,
+        functions: &Functions<'_>,
     ) -> Result<(LogicalPlan, Vec<(String, Expr)>)> {
         let schema = Arc::clone(input.schema());
         let arg_type = self.arg.get_type(&schema)?;
@@ -130,7 +131,8 @@ impl Generator {
             }
         };
         let size = cast(
-            scalar(functions, "cardinality", vec![list.clone()])?,
+            // Not `cardinality`, which counts the elements of arrays in arrays.
+            scalar(functions, "array_length", vec![list.clone()])?,
             DataType::Int64,
         );
         // Unnesting keeps a row for a NULL list, but none for an empty one, where Spark's outer
@@ -209,13 +211,9 @@ impl Generator {
 
 /// `stack(n, v1, v2, ...)`: the values in `n` rows, as an array of structs with fields `col0`,
 /// `col1`, ... A last row that is short is filled with NULLs of each column's type.
-fn stack_rows(
-    args: Vec<Expr>,
-    schema: &DFSchema,
-    functions: &HashMap<String, Arc<ScalarUDF>>,
-) -> Result<Expr> {
+fn stack_rows(args: Vec<Expr>, schema: &DFSchema, functions: &Functions<'_>) -> Result<Expr> {
     let mut args = args.into_iter();
-    let rows = match args.next().map(unwrap_cast) {
+    let rows = match args.next().map(constant).transpose()? {
         Some(Expr::Literal(v, _)) => match v.cast_to(&DataType::Int64)? {
             ScalarValue::Int64(Some(n)) if n > 0 => n as usize,
             _ => return plan_err("stack takes a positive number of rows"),
@@ -233,12 +231,15 @@ fn stack_rows(
             .filter_map(|r| values.get(r * columns + c))
             .map(|v| v.get_type(schema))
             .collect::<Result<Vec<_>>>()?;
-        types.push(
-            typed
-                .into_iter()
-                .find(|t| *t != DataType::Null)
-                .unwrap_or(DataType::Null),
-        );
+        let mut typed = typed.into_iter().filter(|t| !t.is_null());
+        let first = typed.next().unwrap_or(DataType::Null);
+        if let Some(other) = typed.find(|t| *t != first) {
+            return plan_err(format!(
+                "[DATATYPE_MISMATCH.STACK_COLUMN_DIFF_TYPES] The data type of the column ({c}) of \
+                 stack is {first} in one row and {other} in another. SQLSTATE: 42K09"
+            ));
+        }
+        types.push(first);
     }
     let mut structs = vec![];
     for r in 0..rows {
@@ -254,6 +255,11 @@ fn stack_rows(
         structs.push(scalar(functions, "named_struct", fields)?);
     }
     scalar(functions, "make_array", structs)
+}
+
+/// The value of an expression such as `1 + 1`, if it has one.
+fn constant(e: Expr) -> Result<Expr> {
+    ExprSimplifier::new(SimplifyContext::default()).simplify(e)
 }
 
 /// The literal under a cast, such as the one that widens a table function's integer arguments.
@@ -272,7 +278,7 @@ struct GeneratorFunction {
 
 impl TableFunctionImpl for GeneratorFunction {
     fn call_with_args(&self, args: TableFunctionArgs) -> Result<Arc<dyn TableProvider>> {
-        let functions = args.session().scalar_functions();
+        let functions = &|name: &str| args.session().scalar_functions().get(name).cloned();
         let one_row = LogicalPlanBuilder::empty(true).build()?;
         let generator = Generator::try_new(
             self.name,
@@ -316,7 +322,8 @@ impl TableFunctionImpl for RangeFunction {
         if step == 0 {
             return plan_err("[FAILED_FUNCTION_CALL] range: the step must not be 0");
         }
-        let plan = range_plan(start, end, step, args.session().scalar_functions())?;
+        let functions = |name: &str| args.session().scalar_functions().get(name).cloned();
+        let plan = range_plan(start, end, step, &functions)?;
         Ok(Arc::new(ViewTable::new(plan, None)))
     }
 }
@@ -327,7 +334,7 @@ pub fn range_plan(
     start: i64,
     end: i64,
     step: i64,
-    functions: &HashMap<String, Arc<ScalarUDF>>,
+    functions: &Functions<'_>,
 ) -> Result<LogicalPlan> {
     let count =
         ((end as i128 - start as i128) + step as i128 - step.signum() as i128) / step as i128;

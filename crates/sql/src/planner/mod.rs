@@ -29,6 +29,7 @@
 
 mod coercion;
 mod expr;
+mod generator;
 mod literal;
 mod query;
 mod relation;
@@ -186,6 +187,33 @@ pub trait PlannerExtension: Debug + Send + Sync {
     ) -> Result<PlannerResult<Vec<Expr>>> {
         Ok(PlannerResult::Original(args))
     }
+
+    /// Whether [`Self::plan_generator`] plans the function of this name, in lower
+    /// case.
+    fn is_generator(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// Plans a generator such as `explode`, which makes rows of each row of
+    /// `input`. If `outer`, it makes a row of NULLs where it has no other.
+    fn plan_generator(
+        &self,
+        name: &str,
+        _args: Vec<Expr>,
+        _outer: bool,
+        _input: LogicalPlan,
+        _context: &dyn ContextProvider,
+    ) -> Result<Generated> {
+        datafusion_common::not_impl_err!("The generator {name} is not supported")
+    }
+}
+
+/// The rows of a generator.
+pub struct Generated {
+    /// A plan that keeps the columns of the generator's input.
+    pub plan: LogicalPlan,
+    /// The names of the generator's columns, and expressions for them over `plan`.
+    pub columns: Vec<(String, Expr)>,
 }
 
 /// The core planner, as seen by a [`PlannerExtension`].

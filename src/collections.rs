@@ -12,11 +12,12 @@ use datafusion::arrow::array::{
 use datafusion::arrow::buffer::NullBuffer;
 use datafusion::arrow::compute::{concat, take};
 use datafusion::arrow::datatypes::{DataType, Field, FieldRef};
-use datafusion::common::{plan_err, DFSchema, Result};
-use datafusion::functions_nested::expr_fn::{array_has, map_keys};
+use datafusion::common::{plan_err, DFSchema, Result, ScalarValue};
+use datafusion::functions_nested::expr_fn::{array_concat, array_has, map_keys};
 use datafusion::logical_expr::binary::comparison_coercion;
+use datafusion::logical_expr::planner::PlannerResult;
 use datafusion::logical_expr::{
-    ColumnarValue, Expr, ExprSchemable, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF,
+    lit, when, ColumnarValue, Expr, ExprSchemable, ReturnFieldArgs, ScalarFunctionArgs, ScalarUDF,
     ScalarUDFImpl, Signature, Volatility,
 };
 
@@ -145,6 +146,64 @@ pub fn map_contains_key(map: Expr, key: Expr, schema: &DFSchema) -> Result<Expr>
     let list = DataType::List(Arc::new(Field::new_list_field(common.clone(), true)));
     let keys = cast_to(map_keys(map), &list, schema)?;
     Ok(array_has(keys, cast_to(key, &common, schema)?))
+}
+
+/// `concat` of arrays, which is NULL if one of them is. Gives back the arguments if none is an array.
+pub fn concat_arrays(args: Vec<Expr>, schema: &DFSchema) -> Result<PlannerResult<Vec<Expr>>> {
+    let types: Result<Vec<_>> = args.iter().map(|a| a.get_type(schema)).collect();
+    let types = types?;
+    if !types.iter().any(|t| matches!(t, DataType::List(_))) {
+        return Ok(PlannerResult::Original(args));
+    }
+    let mut common: Option<DataType> = None;
+    for t in &types {
+        let item = match t {
+            DataType::List(item) => item.data_type(),
+            _ => return different_types(&types),
+        };
+        common = match common {
+            Some(c) if c == *item || item.is_null() => Some(c),
+            Some(c) if !c.is_null() && c.is_string() != item.is_string() => {
+                return different_types(&types)
+            }
+            Some(c) if !c.is_null() => match comparison_coercion(&c, item) {
+                Some(c) => Some(c),
+                None => return different_types(&types),
+            },
+            _ => Some(item.clone()),
+        };
+    }
+    let common = common.unwrap_or(DataType::Null);
+    let list = DataType::List(Arc::new(Field::new_list_field(common, true)));
+    let mut missing: Option<Expr> = None;
+    let mut arrays = vec![];
+    for arg in args {
+        if arg.nullable(schema)? {
+            let is_null = arg.clone().is_null();
+            missing = Some(match missing {
+                Some(m) => m.or(is_null),
+                None => is_null,
+            });
+        }
+        arrays.push(cast_to(arg, &list, schema)?);
+    }
+    let all = match arrays.len() {
+        1 => arrays.remove(0),
+        _ => array_concat(arrays),
+    };
+    Ok(PlannerResult::Planned(match missing {
+        Some(missing) => when(missing, lit(ScalarValue::try_from(&list)?)).otherwise(all)?,
+        None => all,
+    }))
+}
+
+fn different_types<T>(types: &[DataType]) -> Result<T> {
+    let types: Vec<_> = types.iter().map(|t| t.to_string()).collect();
+    plan_err!(
+        "[DATATYPE_MISMATCH.DATA_DIFF_TYPES] The arguments of concat should all have the same type, \
+         not {}. SQLSTATE: 42K09",
+        types.join(", ")
+    )
 }
 
 /// `map_concat(map, ..)`, in which a key that two maps have is an error.
