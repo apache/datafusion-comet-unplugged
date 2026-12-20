@@ -239,6 +239,15 @@ impl SparkConnectServer {
         let df = DataFrame::new(session.ctx.state(), plan);
         let schema = client_schema(df.schema().as_arrow(), &time_zone);
         let stream = df.execute_stream().await?;
+        // The analyzer knows of NULLs that the plan does not, such as those from a cast of text.
+        let executed = stream.schema();
+        let fields = schema.fields().iter().zip(executed.fields());
+        let fields = fields.map(|(f, e)| {
+            let nullable = f.is_nullable() || e.is_nullable();
+            f.as_ref().clone().with_nullable(nullable)
+        });
+        let fields: Vec<Field> = fields.collect();
+        let schema = Arc::new(Schema::new_with_metadata(fields, schema.metadata().clone()));
         Ok(Output {
             responses: vec![responder.schema(&schema)?],
             stream: Some((stream, schema)),

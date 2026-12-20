@@ -10,7 +10,7 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 3,631 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 3,886 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
@@ -24,24 +24,23 @@ released library needs. Those that are in a pull request there are in
 
 - **`FROM a, b JOIN c`** joins `b` and `c` first, where Spark joins from left to right
   ([datafusion-spark#520]).
-- **`TIMESTAMP`** has no time zone, where Spark's is in the session's time zone.
-- **Other answers that differ** in 403 queries of Comet's tests, with no large group left. Among them are
-  `NULL`s in `arrays_overlap` and `arrays_zip`, arrays and structs cast to strings, and `parse_url` of
-  something that is not a URL.
+- **Adding a day to a `TIMESTAMP`** adds 24 hours, where Spark keeps the local time when the clocks change.
+- **Other answers that differ** in 356 queries of Comet's tests, with no large group left. Among them are
+  `NULL`s in `arrays_overlap` and `arrays_zip`, and `parse_url` of something that is not a URL.
 - The rest of the functions with a [different result](compatibility/functions.md).
 
 ## 2. What holds back the most queries
 
 | Problem | Queries |
 |---|---|
-| Missing functions: `explode_outer`, `from_csv`, `window`, the sketches and others | 242 |
-| Casts that DataFusion does not do, or does differently, such as booleans to decimals | 231 |
-| Arguments that are not coerced | 154 |
+| Missing functions: `explode_outer`, `from_csv`, `window`, the sketches and others | 291 |
 | `COLLATE` | 167 |
 | The `TIME` type | 137 |
+| Arguments that are not coerced, such as intervals in `abs`, and a few casts | 64 |
+| Arguments that Spark does not evaluate, such as a cast that fails after a `NULL` | 39 |
 | `PIVOT` | 36 |
 
-The result types come next, with 57 queries.
+The result types come next, with 59 queries.
 
 ## 3. SQL and DataFrame features
 

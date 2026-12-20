@@ -16,6 +16,7 @@
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
 pub mod aggregates;
+pub mod cast;
 pub mod collections;
 pub mod connect;
 pub mod datetime;
@@ -83,6 +84,8 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .expr_planners()
         .get_or_insert_with(Vec::new)
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
+    // Last, after the rule that coerces arguments.
+    builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
     let mut state = builder.build();
     let extra = functions::spark_extra_functions();
     for f in extra
@@ -95,6 +98,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(collections::collection_functions())
         .chain(try_arithmetic::functions())
         .chain(time::time_functions())
+        .chain(cast::cast_functions())
     {
         state.register_udf(f)?;
     }

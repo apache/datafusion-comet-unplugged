@@ -10,7 +10,7 @@ Spark's data types, the conversions between them, and ANSI mode. [Spark coverage
 the statuses mean.
 
 Literals have Spark's types, so `SELECT 1` is an `int`. Types are mostly coerced by DataFusion's rules, and
-casts are DataFusion's where datafusion-spark does not implement Spark's yet.
+casts are DataFusion's where those are the same as Spark's, and else those of `src/cast.rs`.
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
 
@@ -41,7 +41,7 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 
 | Feature | Status | Details |
 |---|---|---|
-| String and number | Fails | Cannot coerce arithmetic expression Utf8 + Int32 to valid types |
+| String and number | Same as Spark |  |
 | String and date | Same as Spark |  |
 | Integers of different widths | Same as Spark |  |
 | Decimal arithmetic | Same as Spark |  |
@@ -55,11 +55,11 @@ casts are DataFusion's where datafusion-spark does not implement Spark's yet.
 | Feature | Status | Details |
 |---|---|---|
 | String to numbers | Same as Spark |  |
-| String to date and timestamp | Fails | Optimizer rule 'simplify\_expressions' failed caused by Failed to cast field 'lit' from Utf8 to Timestamp(µs, "UTC") caused by Arrow error... |
+| String to date and timestamp | Same as Spark |  |
 | String to boolean | Same as Spark |  |
-| Double to string | Different result | `[1.0, 10000000000.0]`, Spark gives `[1.0, 1.0E10]` |
-| Timestamp to string | Different result | `2024-01-31T01:02:03.100Z`, Spark gives `2024-01-31 01:02:03.1` |
-| Array and struct to string | Fails | Optimizer rule 'simplify\_expressions' failed caused by This feature is not implemented: Unsupported CAST from Struct("a": Int32) to Utf8 |
+| Double to string | Same as Spark |  |
+| Timestamp to string | Same as Spark |  |
+| Array and struct to string | Same as Spark |  |
 | `try_cast` | Same as Spark |  |
 
 ## ANSI mode
