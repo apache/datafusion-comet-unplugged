@@ -81,7 +81,7 @@
    2
   ],
   "expressions/aggregate/first_last.sql": [
-   20,
+   22,
    45
   ],
   "expressions/aggregate/global_empty_aggregate.sql": [
@@ -149,7 +149,7 @@
    6
   ],
   "expressions/aggregate/partial_merge.sql": [
-   35,
+   37,
    45
   ],
   "expressions/aggregate/partial_merge_first_last.sql": [
@@ -209,7 +209,7 @@
    20
   ],
   "expressions/array/array_concat.sql": [
-   0,
+   5,
    5
   ],
   "expressions/array/array_contains.sql": [
@@ -453,7 +453,7 @@
    6
   ],
   "expressions/array/explode.sql": [
-   6,
+   41,
    43
   ],
   "expressions/array/flatten.sql": [
@@ -485,7 +485,7 @@
    2
   ],
   "expressions/array/inline.sql": [
-   0,
+   16,
    17
   ],
   "expressions/array/list_extract_nested.sql": [
@@ -493,7 +493,7 @@
    8
   ],
   "expressions/array/posexplode.sql": [
-   0,
+   33,
    33
   ],
   "expressions/array/routing_arrays_disabled.sql": [
@@ -1413,11 +1413,11 @@
    1
   ],
   "expressions/map/explode.sql": [
-   0,
+   31,
    31
   ],
   "expressions/map/explode_float_keys.sql": [
-   0,
+   4,
    4
   ],
   "expressions/map/get_map_value.sql": [
@@ -1841,7 +1841,7 @@
    3
   ],
   "expressions/misc/codegen_dispatch_disabled_fallback.sql": [
-   1,
+   2,
    3
   ],
   "expressions/misc/codegen_dispatch_null_map_key.sql": [
@@ -1873,7 +1873,7 @@
    3
   ],
   "expressions/misc/stack.sql": [
-   0,
+   19,
    19
   ],
   "expressions/misc/uniform.sql": [
@@ -2177,15 +2177,15 @@
    3
   ],
   "expressions/string/routing_strings_disabled.sql": [
-   5,
+   6,
    7
   ],
   "expressions/string/routing_strings_enabled.sql": [
-   5,
+   6,
    7
   ],
   "expressions/string/routing_strings_opt_in.sql": [
-   5,
+   6,
    7
   ],
   "expressions/string/routing_unbase64_disabled.sql": [
@@ -2385,7 +2385,7 @@
    1
   ],
   "float_semantics/aggregates.sql": [
-   4,
+   10,
    22
   ],
   "float_semantics/aggregates_mode.sql": [
@@ -2453,7 +2453,7 @@
    5
   ],
   "operators/one_row_relation.sql": [
-   3,
+   4,
    6
   ],
   "operators/round_robin_null_and_intervals.sql": [
@@ -2604,9 +2604,9 @@
   "sql/Expressions/`LIKE ANY`": "same",
   "sql/Expressions/`LIKE`, `ILIKE`, `RLIKE`": "same",
   "sql/Generators/Generator in `FROM`": "same",
-  "sql/Generators/Generator in the `SELECT` list": "missing",
+  "sql/Generators/Generator in the `SELECT` list": "same",
   "sql/Generators/`LATERAL VIEW`": "same",
-  "sql/Generators/`LATERAL` join with a generator": "fails",
+  "sql/Generators/`LATERAL` join with a generator": "same",
   "sql/Joins and subqueries/Correlated scalar subquery": "same",
   "sql/Joins and subqueries/Scalar subquery": "same",
   "sql/Joins and subqueries/`CROSS JOIN`": "same",
@@ -2801,7 +2801,7 @@
   "collations": "missing",
   "collect_list": "same",
   "collect_set": "same",
-  "concat": "partly",
+  "concat": "same",
   "concat_ws": "same",
   "contains": "same",
   "conv": "same",
@@ -2858,8 +2858,8 @@
   "every": "same",
   "exists": "same",
   "exp": "same",
-  "explode": "partly",
-  "explode_outer": "partly",
+  "explode": "same",
+  "explode_outer": "same",
   "expm1": "same",
   "extract": "partly",
   "factorial": "same",
@@ -2898,8 +2898,8 @@
   "ilike": "partly",
   "in": "same",
   "initcap": "same",
-  "inline": "partly",
-  "inline_outer": "partly",
+  "inline": "same",
+  "inline_outer": "same",
   "input_file_block_length": "missing",
   "input_file_block_start": "missing",
   "input_file_name": "fails",
@@ -3015,8 +3015,8 @@
   "percentile_disc": "partly",
   "pi": "same",
   "pmod": "same",
-  "posexplode": "partly",
-  "posexplode_outer": "partly",
+  "posexplode": "same",
+  "posexplode_outer": "same",
   "position": "partly",
   "positive": "same",
   "pow": "same",
@@ -3096,7 +3096,7 @@
   "split_part": "same",
   "sql_keywords": "missing",
   "sqrt": "same",
-  "stack": "fails",
+  "stack": "same",
   "startswith": "partly",
   "std": "same",
   "stddev": "same",

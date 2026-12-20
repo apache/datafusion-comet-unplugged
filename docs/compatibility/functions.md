@@ -48,11 +48,11 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Array](#array) | 23 | 1 | 1 |  |  |  | 25 |
 | [Bitwise](#bitwise) | 13 |  |  |  |  |  | 13 |
 | [CSV](#csv) |  |  |  |  |  | 3 | 3 |
-| [Collection](#collection) | 3 | 2 | 1 |  |  |  | 6 |
+| [Collection](#collection) | 4 | 1 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
 | [Date and time](#date-and-time) | 47 | 14 | 3 | 1 | 7 | 3 | 75 |
-| [Generator](#generator) |  | 6 |  |  | 1 | 2 | 9 |
+| [Generator](#generator) | 7 |  |  |  |  | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 2 | 1 |  | 1 |  | 3 | 7 |
 | [Lambda](#lambda) | 11 | 1 |  |  |  |  | 12 |
@@ -67,7 +67,7 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 343 | 64 | 6 | 2 | 34 | 66 | 515 |
+| **All** | 351 | 57 | 6 | 2 | 33 | 66 | 515 |
 
 ## Aggregate
 
@@ -120,12 +120,11 @@ Missing: `from_csv`, `schema_of_csv`, `to_csv`
 
 ## Collection
 
-Same as Spark: `element_at`, `size`, `try_element_at`
+Same as Spark: `concat`, `element_at`, `size`, `try_element_at`
 
 | Function | Status | Details |
 |---|---|---|
 | `cardinality` | Different type | `decimal(20,0)`, Spark gives `int` |
-| `concat` | Partly | 1 of 2 examples. Different result: `[1, 2, 3][4, 5][6]`, Spark gives `[1, 2, 3, 4, 5, 6]` |
 | `reverse` | Partly | 1 of 2 examples. Different result: `]3 ,4 ,1 ,2[`, Spark gives `[3, 4, 1, 2]` |
 
 ## Conditional
@@ -177,17 +176,10 @@ Missing: `time_diff`, `try_make_interval`, `try_to_time`
 
 ## Generator
 
+Same as Spark: `explode`, `explode_outer`, `inline`, `inline_outer`, `posexplode`, `posexplode_outer`, `stack`
+
 Missing: `collations`, `sql_keywords`
 
-| Function | Status | Details |
-|---|---|---|
-| `explode` | Partly | 1 of 4 examples. Missing: no function `explode` |
-| `explode_outer` | Partly | 1 of 4 examples. Missing: no function `explode_outer` |
-| `inline` | Partly | 1 of 4 examples. Missing: no function `inline` |
-| `inline_outer` | Partly | 1 of 4 examples. Missing: no function `inline_outer` |
-| `posexplode` | Partly | 1 of 4 examples. Missing: no function `posexplode` |
-| `posexplode_outer` | Partly | 1 of 4 examples. Missing: no function `posexplode_outer` |
-| `stack` | Fails | Generators such as stack are not supported in an expression |
 
 ## Hash
 

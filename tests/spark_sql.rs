@@ -489,8 +489,6 @@ async fn what_is_not_planned_as_in_spark_is_an_error() {
         "SELECT a FROM t TABLESAMPLE (1 PERCENT)",
         // DataFusion would plan these as semi and anti joins.
         "SELECT a FROM t EXCEPT ALL SELECT a FROM t",
-        // One array instead of rows.
-        "SELECT stack(2, 1, 2)",
     ] {
         let err = spark_query(&ctx, sql).await.unwrap_err().to_string();
         assert!(err.contains("not supported"), "{sql}: {err}");

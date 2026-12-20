@@ -570,3 +570,11 @@ array(DATE'2020-01-01', TIMESTAMP'2020-01-01 00:00:00')[0] = TIMESTAMP'2020-01-0
 upper(true) => TRUE
 length(1e10D) => 6
 array_join(array(1.5D, 1e10D), ',') => 1.5,1.0E10
+
+# Concatenation of arrays
+concat(array(1), array(2L), array(3)) => [1, 2, 3]
+concat(array(1), CAST(NULL AS ARRAY<INT>)) => NULL
+concat(a, b) FROM VALUES (array(1), array(2)) t(a, b) => [1, 2]
+array('a') || array('b', NULL) => [a, b, ]
+concat(array(1), NULL) => ERROR
+'a' || 1 => a1

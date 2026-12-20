@@ -82,9 +82,9 @@ planner, which can plan some of the same syntax with another meaning.
 | Feature | Status | Details |
 |---|---|---|
 | Generator in `FROM` | Same as Spark |  |
-| Generator in the `SELECT` list | Missing | no function `explode` |
+| Generator in the `SELECT` list | Same as Spark |  |
 | `LATERAL VIEW` | Same as Spark |  |
-| `LATERAL` join with a generator | Fails | LATERAL table functions are not supported |
+| `LATERAL` join with a generator | Same as Spark |  |
 
 ## Expressions
 
