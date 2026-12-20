@@ -1,0 +1,58 @@
+# SPDX-License-Identifier: Apache-2.0
+# SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+# SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+# Queries with PIVOT and UNPIVOT, and the columns and rows that Spark gives, the rows sorted.
+WITH sales AS (SELECT * FROM VALUES (2012, 'dotNET', 15000, 1.5D), (2012, 'Java', 20000, -0.0D), (2013, 'dotNET', 48000, 0.0D), (2013, 'Java', 30000, 2D), (2013, 'Java', NULL, NULL), (2014, NULL, 7, 3D), (2014, 'x', 8, 4D) t(year, course, e, d)), wide AS (SELECT * FROM VALUES (1, 10, 20, 'x', 'y'), (2, NULL, 30, NULL, 'z'), (3, NULL, NULL, NULL, NULL) t(id, a, b, c, d))
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR course IN ('dotNET', 'Java')) => year, dotNET, Java: 2012, 15000, 20000; 2013, 48000, 30000; 2014, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) AS s FOR course IN ('dotNET', 'Java' AS j)) => year, dotNET, j: 2012, 15000, 20000; 2013, 48000, 30000; 2014, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) AS s, avg(e) FOR course IN ('dotNET', 'Java' j)) => year, dotNET_s, dotNET_avg(e), j_s, j_avg(e): 2012, 15000, 15000.0, 20000, 20000.0; 2013, 48000, 48000.0, 30000, 30000.0; 2014, NULL, NULL, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e), count(*), count(DISTINCT e) FOR course IN ('dotNET', 'nope')) => year, dotNET_sum(e), dotNET_count(1), dotNET_count(DISTINCT e), nope_sum(e), nope_count(1), nope_count(DISTINCT e): 2012, 15000, 1, 1, NULL, NULL, NULL; 2013, 48000, 1, 1, NULL, NULL, NULL; 2014, NULL, NULL, NULL, NULL, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (count(*), max(string(e)) FOR course IN ('dotNET', 'nope')) => year, dotNET_count(1), dotNET_max(e), nope_count(1), nope_max(e): 2012, 1, 15000, 0, NULL; 2013, 1, 48000, 0, NULL; 2014, 0, NULL, 0, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (count(e), collect_list(e) FOR course IN ('Java', 'nope')) => year, Java_count(e), Java_collect_list(e), nope_count(e), nope_collect_list(e): 2012, 1, [20000], 0, []; 2013, 1, [30000], 0, []; 2014, 0, [], 0, []
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (first(string(e)), last(string(e)) FOR course IN ('dotNET')) => year, dotNET_first(e), dotNET_last(e): 2012, 15000, 15000; 2013, 48000, 48000; 2014, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e + 1) * 2 AS z, max(year) AS y FOR course IN ('dotNET', 'Java')) => dotNET_z, dotNET_y, Java_z, Java_y: 126004, 2013, 100004, 2013
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR course IN (NULL, 'Java')) => year, null, Java: 2012, NULL, 20000; 2013, NULL, 30000; 2014, 7, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (max(string(e)) FOR course IN (NULL, 'Java')) => year, null, Java: 2012, NULL, 20000; 2013, NULL, 30000; 2014, 7, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (max(string(e)) FOR course IN ('Java', 'Java' AS again)) => year, Java, again: 2012, 20000, 20000; 2013, 30000, 30000; 2014, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR year IN (2012L, 2013S, 2014.0, 1000 + 1015)) => course, 2012, 2013, 2014.0, 2015: Java, 20000, 30000, NULL, NULL; NULL, NULL, NULL, 7, NULL; dotNET, 15000, 48000, NULL, NULL; x, NULL, NULL, 8, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR course IN (upper('java'), concat('Ja', 'va'), 1, true)) => year, JAVA, Java, 1, true: 2012, NULL, 20000, NULL, NULL; 2013, NULL, 30000, NULL, NULL; 2014, NULL, NULL, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FILTER (WHERE e > 20000), min(e) FOR course IN ('dotNET', 'Java')) => year, dotNET_sum(e) FILTER (WHERE (e > 20000)), dotNET_min(e), Java_sum(e) FILTER (WHERE (e > 20000)), Java_min(e): 2012, NULL, 15000, NULL, 20000; 2013, 48000, 48000, 30000, 30000; 2014, NULL, NULL, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (max(string(e)) FILTER (WHERE e > 20000) FOR course IN ('dotNET', 'Java')) => year, dotNET, Java: 2012, NULL, NULL; 2013, 48000, 30000; 2014, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (max_by(course, e), min(e) FOR course IN ('Java', 'dotNET')) => year, Java_max_by(course, e), Java_min(e), dotNET_max_by(course, e), dotNET_min(e): 2012, Java, 20000, dotNET, 15000; 2013, Java, 30000, dotNET, 48000; 2014, NULL, NULL, NULL, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(1) FOR course IN ('Java')) => year, e, Java: 2012, 15000, NULL; 2012, 20000, 1; 2013, 30000, 1; 2013, 48000, NULL; 2013, NULL, 1; 2014, 7, NULL; 2014, 8, NULL
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR year IN ('abc')) => ERROR
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR course IN (course)) => ERROR
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR nope IN (1)) => ERROR
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (e FOR course IN ('Java')) => ERROR
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (e + 1 AS x FOR course IN ('Java')) => ERROR
+SELECT * FROM (SELECT year, course, e FROM sales) PIVOT (1 FOR course IN ('Java')) => year, e, Java: 2012, 15000, NULL; 2012, 20000, 1; 2013, 30000, 1; 2013, 48000, NULL; 2013, NULL, 1; 2014, 7, NULL; 2014, 8, NULL
+SELECT * FROM (SELECT year, d, e FROM sales) PIVOT (sum(e) FOR d IN (0.0, 1.5, 2)) => year, 0.0, 1.5, 2: 2012, 20000, 15000, NULL; 2013, 48000, NULL, 30000; 2014, NULL, NULL, NULL
+SELECT * FROM sales PIVOT (sum(e) FOR (year, course) IN ((2012, 'Java'), (2014, NULL), (2013, 'dotNET') AS b)) => d, {2012, Java}, {2014, null}, b: 0.0, 20000, NULL, 48000; 1.5, NULL, NULL, NULL; 2.0, NULL, NULL, NULL; 3.0, NULL, 7, NULL; 4.0, NULL, NULL, NULL; NULL, NULL, NULL, NULL
+SELECT * FROM sales PIVOT (max(string(e)) FOR (year, course) IN ((2012, 'Java'), (2014, NULL))) => d, {2012, Java}, {2014, null}: 0.0, 20000, NULL; 1.5, NULL, NULL; 2.0, NULL, NULL; 3.0, NULL, 7; 4.0, NULL, NULL; NULL, NULL, NULL
+SELECT * FROM sales PIVOT (sum(e) FOR (year, course) IN (2012)) => ERROR
+SELECT * FROM (SELECT course, e FROM sales WHERE e < 0) PIVOT (sum(e), count(e) FOR course IN ('Java')) => Java_sum(e), Java_count(e): NULL, NULL
+SELECT * FROM (SELECT course, e FROM sales WHERE e < 0) PIVOT (max(string(e)), count(e) FOR course IN ('Java')) => Java_max(e), Java_count(e): NULL, 0
+SELECT * FROM (SELECT DATE'2020-01-01' + a AS dt, a AS e FROM VALUES (1), (2) t(a)) PIVOT (sum(e) FOR dt IN (DATE'2020-01-02', '2020-01-03')) => 2020-01-02, 2020-01-03: 1, 2
+SELECT p.year, p.Java FROM (SELECT year, course, e FROM sales) PIVOT (sum(e) FOR course IN ('Java')) AS p WHERE Java > 20000 => year, Java: 2013, 30000
+SELECT q.year FROM (SELECT year, course, e FROM sales) q PIVOT (sum(e) FOR course IN ('Java')) => year: 2012; 2013; 2014
+SELECT year, course, e FROM sales |> PIVOT (sum(e) FOR course IN ('Java')) => year, Java: 2012, 20000; 2013, 30000; 2014, NULL
+SELECT * FROM wide UNPIVOT (v FOR n IN (a, b)) => id, c, d, n, v: 1, x, y, a, 10; 1, x, y, b, 20; 2, NULL, z, b, 30
+SELECT * FROM wide UNPIVOT INCLUDE NULLS (v FOR n IN (a, b)) => id, c, d, n, v: 1, x, y, a, 10; 1, x, y, b, 20; 2, NULL, z, a, NULL; 2, NULL, z, b, 30; 3, NULL, NULL, a, NULL; 3, NULL, NULL, b, NULL
+SELECT * FROM wide UNPIVOT EXCLUDE NULLS (v FOR n IN (a AS one, b two)) => id, c, d, n, v: 1, x, y, one, 10; 1, x, y, two, 20; 2, NULL, z, two, 30
+SELECT * FROM wide UNPIVOT ((v, w) FOR n IN ((a, c), (b, d))) => id, n, v, w: 1, a_c, 10, x; 1, b_d, 20, y; 2, b_d, 30, z
+SELECT * FROM wide UNPIVOT INCLUDE NULLS ((v, w) FOR n IN ((a, c) AS p, (b, d))) => id, n, v, w: 1, b_d, 20, y; 1, p, 10, x; 2, b_d, 30, z; 2, p, NULL, NULL; 3, b_d, NULL, NULL; 3, p, NULL, NULL
+SELECT * FROM wide UNPIVOT (v FOR n IN (a, a)) => id, b, c, d, n, v: 1, 20, x, y, a, 10; 1, 20, x, y, a, 10
+SELECT * FROM wide UNPIVOT (v FOR n IN (a, c)) => ERROR
+SELECT * FROM wide UNPIVOT (v FOR n IN (nope)) => ERROR
+SELECT * FROM wide UNPIVOT ((v, w) FOR n IN (a, b)) => ERROR
+SELECT u.n, u.v FROM wide UNPIVOT (v FOR n IN (a, b)) u => n, v: a, 10; b, 20; b, 30
+SELECT q.id, v FROM wide q UNPIVOT (v FOR n IN (q.a, q.b)) => id, v: 1, 10; 1, 20; 2, 30
+SELECT n, sum(v) FROM wide UNPIVOT (v FOR n IN (a, b)) GROUP BY n => n, sum(v): a, 10; b, 50
+SELECT id, a, b FROM wide |> UNPIVOT (v FOR n IN (a, b)) => id, n, v: 1, a, 10; 1, b, 20; 2, b, 30
+SELECT * FROM (SELECT 1 id, 1 a, 2L b, 1.5 c, 2D d) UNPIVOT (v FOR n IN (a, b, c, d)) => id, n, v: 1, a, 1.0; 1, b, 2.0; 1, c, 1.5; 1, d, 2.0
+SELECT * FROM (SELECT 1 id, 1 a, 2L b, 1.5 c, 2D d) UNPIVOT (v FOR n IN (a, c)) => id, b, d, n, v: 1, 2, 2.0, a, 1.0; 1, 2, 2.0, c, 1.5
+SELECT * FROM (SELECT DATE'2020-01-01' a, 'x' b) UNPIVOT (v FOR n IN (a, b)) => ERROR
+SELECT * FROM (SELECT array(1) a, array(2L) b) UNPIVOT (v FOR n IN (a, b)) => n, v: a, [1]; b, [2]
+SELECT * FROM (SELECT NULL a, 1 b) UNPIVOT INCLUDE NULLS (v FOR n IN (a, b)) => n, v: a, NULL; b, 1
+SELECT * FROM wide UNPIVOT (v FOR n IN (a, b)) PIVOT (sum(v) FOR n IN ('a', 'b')) => id, c, d, a, b: 1, x, y, 10, 20; 2, NULL, z, NULL, 30

@@ -153,6 +153,10 @@ FEATURES = {
             "`MINUS`": ["SELECT id FROM emp MINUS SELECT 1"],
             "`PIVOT`": ["SELECT * FROM (SELECT dept, id FROM emp) PIVOT (sum(id) FOR dept IN ('eng', 'ops'))"],
             "`UNPIVOT`": ["SELECT * FROM (SELECT 1 AS a, 2 AS b) UNPIVOT (v FOR k IN (a, b))"],
+            "`PIVOT` and `UNPIVOT` of several columns": [
+                "SELECT * FROM (SELECT dept, id, salary FROM emp) PIVOT (count(*) AS n, max(salary) FOR (dept, id) IN (('eng', 1), ('ops', 3) AS o))",
+                "SELECT * FROM (SELECT 1 AS a, 2 AS b, 'x' AS c, 'y' AS d) UNPIVOT ((v, w) FOR k IN ((a, c), (b, d) AS z))",
+            ],
             "`TABLESAMPLE`": ["SELECT count(*) FROM emp TABLESAMPLE (100 PERCENT)"],
             "`SORT BY`, `DISTRIBUTE BY`": ["SELECT id FROM emp DISTRIBUTE BY dept SORT BY id"],
             "Pipe syntax `|>`": ["FROM emp |> WHERE id > 2 |> SELECT id"],
@@ -280,6 +284,7 @@ FEATURES = {
             "`groupBy`, `agg`": lambda s, d: emp(s).groupBy("dept").agg(F.sum("salary"), F.count("*")),
             "`rollup`, `cube`": lambda s, d: emp(s).where("id < 4").cube("dept").count(),
             "`groupBy().pivot`": lambda s, d: emp(s).groupBy("id").pivot("dept", ["eng", "ops"]).sum("salary"),
+            "`groupBy().pivot` that finds the values": lambda s, d: emp(s).groupBy("id").pivot("dept").agg(F.count("id"), F.max("name").alias("m")),
             "`join`": lambda s, d: emp(s).join(nested(s), "id", "left").select("id", "xs"),
             "`lateralJoin`": lambda s, d: nested(s).lateralJoin(s.tvf.explode(F.col("xs").outer())).select("id", "col"),
             "`union`, `unionByName`": lambda s, d: emp(s).select("id").unionByName(nested(s).select("id")),

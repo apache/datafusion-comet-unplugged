@@ -27,11 +27,13 @@ use datafusion::common::tree_node::{Transformed, TreeNode};
 use datafusion::common::{exec_err, internal_err, plan_err, DFSchema, Result, ScalarValue};
 use datafusion::logical_expr::expr::{Cast, ScalarFunction, TryCast};
 use datafusion::logical_expr::expr_rewriter::NamePreserver;
+use datafusion::logical_expr::simplify::SimplifyContext;
 use datafusion::logical_expr::utils::merge_schema;
 use datafusion::logical_expr::{
     ColumnarValue, Expr, ExprSchemable, LogicalPlan, ReturnFieldArgs, ScalarFunctionArgs,
     ScalarUDF, ScalarUDFImpl, Signature, Volatility,
 };
+use datafusion::optimizer::simplify_expressions::ExprSimplifier;
 use datafusion::optimizer::AnalyzerRule;
 
 use crate::connect::catalog_string;
@@ -47,6 +49,27 @@ fn spark_cast(name: &'static str) -> Arc<ScalarUDF> {
         tolerant: name == "spark_try_cast",
         signature: Signature::any(2, Volatility::Immutable),
     }))
+}
+
+/// A constant as the string that Spark makes of it. `None` if it is NULL.
+pub fn text_of(constant: Expr, options: &ConfigOptions) -> Result<Option<String>> {
+    let context = SimplifyContext::builder()
+        .with_config_options(Arc::new(options.clone()))
+        .build();
+    let Expr::Literal(value, _) = ExprSimplifier::new(context).simplify(constant.clone())? else {
+        return plan_err!("{constant} is not a constant");
+    };
+    let zone = options.execution.time_zone.as_ref().map(|z| z.as_str());
+    let caster = Caster {
+        ansi: options.execution.enable_ansi_mode,
+        tolerant: false,
+        zone: &Zone::parse(zone)?,
+    };
+    let text = caster.cast(&value.to_array()?, &DataType::Utf8)?;
+    Ok(match ScalarValue::try_from_array(&text, 0)? {
+        ScalarValue::Utf8(text) => text,
+        _ => None,
+    })
 }
 
 /// Replaces the casts that are not Spark's.

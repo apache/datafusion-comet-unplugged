@@ -969,6 +969,8 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     .build()
             }
             PipeOperator::Join(join) => self.plan_join(plan, join, ctx),
+            PipeOperator::Pivot(pivot) => self.plan_pivot(plan, pivot, ctx),
+            PipeOperator::Unpivot(unpivot) => self.plan_unpivot(plan, unpivot, ctx),
             PipeOperator::SetOperation {
                 op,
                 quantifier,
@@ -1056,7 +1058,7 @@ fn negate(negated: bool, name: String) -> String {
 }
 
 /// The name Spark gives an unaliased select-list expression, approximately.
-fn column_name(expr: &ast::Expr) -> String {
+pub(crate) fn column_name(expr: &ast::Expr) -> String {
     use ast::{BinaryOp, CastKind, Expr, IsTest, UnaryOp};
     match expr {
         Expr::Literal(literal) => match literal {
@@ -1167,7 +1169,14 @@ fn column_name(expr: &ast::Expr) -> String {
             };
             format!("{function}({} AS {data_type})", column_name(expr))
         }
-        Expr::Function(f) if f.over.is_none() && f.filter.is_none() => {
+        Expr::Function(f) if f.over.is_none() && f.filter.is_some() => {
+            let mut function = f.clone();
+            let filter = function.filter.take();
+            let filter = filter.map_or_else(String::new, |f| column_name(&f));
+            let name = column_name(&Expr::Function(function));
+            format!("{name} FILTER (WHERE {filter})")
+        }
+        Expr::Function(f) if f.over.is_none() => {
             // `int(x)` is named after `x`.
             if let Some((arg, _)) = as_cast(f) {
                 return column_name(arg);

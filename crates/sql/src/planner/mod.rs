@@ -31,6 +31,7 @@ mod coercion;
 mod expr;
 mod generator;
 mod literal;
+mod pivot;
 mod query;
 mod relation;
 mod resolve;
@@ -53,6 +54,7 @@ use datafusion_expr::{Expr, LogicalPlan};
 
 use crate::ast::{self, ExtensionNode, Ident, ObjectName, Query, Statement, TableFactor};
 
+pub use pivot::{PivotClause, PivotValue, UnpivotClause};
 pub use resolve::{resolve_table_references, resolve_table_references_with};
 
 /// Plans parsed Spark SQL into DataFusion logical plans.
@@ -205,6 +207,25 @@ pub trait PlannerExtension: Debug + Send + Sync {
         _context: &dyn ContextProvider,
     ) -> Result<Generated> {
         datafusion_common::not_impl_err!("The generator {name} is not supported")
+    }
+
+    /// Plans a `PIVOT` of `input`. `None` if the extension does not.
+    fn plan_pivot(
+        &self,
+        _input: &LogicalPlan,
+        _pivot: &PivotClause,
+        _options: &ConfigOptions,
+    ) -> Result<Option<LogicalPlan>> {
+        Ok(None)
+    }
+
+    /// Plans an `UNPIVOT` of `input`. `None` if the extension does not.
+    fn plan_unpivot(
+        &self,
+        _input: &LogicalPlan,
+        _unpivot: &UnpivotClause,
+    ) -> Result<Option<LogicalPlan>> {
+        Ok(None)
     }
 }
 

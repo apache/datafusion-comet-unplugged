@@ -802,8 +802,10 @@ impl Display for TableFactor {
                 write!(f, "({table})")?;
                 write_alias(f, alias)
             }
-            TableFactor::Pivot(pivot) => pivot.fmt(f),
-            TableFactor::Unpivot(unpivot) => unpivot.fmt(f),
+            TableFactor::Pivot { table, pivot } => write!(f, "{table} {pivot}"),
+            TableFactor::Unpivot { table, unpivot } => {
+                write!(f, "{table} {unpivot}")
+            }
             TableFactor::Extension(node) => node.fmt(f),
         }
     }
@@ -846,7 +848,7 @@ impl Display for Pivot {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
         let aggregates: Vec<_> = self.aggregates.iter().map(Aliased).collect();
         let values: Vec<_> = self.values.iter().map(Aliased).collect();
-        write!(f, "{} PIVOT ({} FOR ", self.table, comma(&aggregates))?;
+        write!(f, "PIVOT ({} FOR ", comma(&aggregates))?;
         names_list(f, &self.columns)?;
         write!(f, " IN ({}))", comma(&values))?;
         write_alias(f, &self.alias)
@@ -855,7 +857,7 @@ impl Display for Pivot {
 
 impl Display for Unpivot {
     fn fmt(&self, f: &mut Formatter<'_>) -> fmt::Result {
-        write!(f, "{} UNPIVOT ", self.table)?;
+        f.write_str("UNPIVOT ")?;
         match self.include_nulls {
             Some(true) => f.write_str("INCLUDE NULLS ")?,
             Some(false) => f.write_str("EXCLUDE NULLS ")?,
@@ -933,6 +935,8 @@ impl Display for PipeOperator {
                 Ok(())
             }
             PipeOperator::Join(join) => join.fmt(f),
+            PipeOperator::Pivot(pivot) => pivot.fmt(f),
+            PipeOperator::Unpivot(unpivot) => unpivot.fmt(f),
             PipeOperator::SetOperation {
                 op,
                 quantifier,

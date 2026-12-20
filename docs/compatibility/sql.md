@@ -21,6 +21,8 @@ planner, which can plan some of the same syntax with another meaning.
 - DataFusion's `COPY (query) TO` is planned by DataFusion, with the query in it.
 - Settings are DataFusion's and Ballista's (`SET datafusion.execution.enable_ansi_mode = false`), plus
   the `spark.*` options of datafusion-spark.
+- A pivot differs from Spark's in two cases. A `NaN` in the list of values gets the rows that have one, where
+  Spark gives `NULL`. Binary values are compared by what they contain, as Spark does only from 4.2 on.
 
 <!-- Written by tests/coverage/coverage.py. Do not edit by hand. -->
 
@@ -45,8 +47,9 @@ planner, which can plan some of the same syntax with another meaning.
 | `VALUES` without parentheses | Same as Spark |  |
 | `UNION`, `INTERSECT`, `EXCEPT` | Same as Spark |  |
 | `MINUS` | Same as Spark |  |
-| `PIVOT` | Fails | PIVOT is not supported |
-| `UNPIVOT` | Fails | UNPIVOT is not supported |
+| `PIVOT` | Same as Spark |  |
+| `UNPIVOT` | Same as Spark |  |
+| `PIVOT` and `UNPIVOT` of several columns | Same as Spark |  |
 | `TABLESAMPLE` | Fails | TABLESAMPLE is not supported |
 | `SORT BY`, `DISTRIBUTE BY` | Fails | Physical plan does not support DistributeBy partitioning |
 | Pipe syntax `\|>` | Same as Spark |  |

@@ -27,6 +27,7 @@ pub mod interval;
 pub mod lambda;
 pub mod logging;
 pub mod optimizer;
+pub mod pivot;
 pub mod planner;
 pub mod regex;
 pub mod sql;

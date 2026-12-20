@@ -12,21 +12,20 @@ use datafusion::arrow::datatypes::{DataType, Field, Fields, Schema};
 use datafusion::arrow::record_batch::RecordBatch;
 use datafusion::common::cast::{as_int64_array, as_string_array};
 use datafusion::common::{Column, DFSchema, ExprSchema, ScalarValue};
-use datafusion::error::{DataFusionError, Result};
+use datafusion::error::Result;
 use datafusion::functions::core::expr_ext::FieldAccessor;
 use datafusion::functions::core::expr_fn::named_struct;
 use datafusion::functions_aggregate::expr_fn::{approx_percentile_cont, corr, count, covar_samp};
-use datafusion::logical_expr::type_coercion::binary::type_union_resolution;
-use datafusion::logical_expr::{
-    cast, col, lit, Expr, ExprSchemable, LogicalPlan, LogicalPlanBuilder,
-};
+use datafusion::logical_expr::{cast, col, lit, Expr, LogicalPlan, LogicalPlanBuilder};
 use datafusion::prelude::DataFrame;
+use datafusion_spark_sql::planner::{PivotClause, PivotValue, UnpivotClause};
 
 use super::plan::{
-    batches_plan, find_column, not_impl, parse_identifier, plan_err, required, spark_name,
+    batches_plan, find_column, literal, not_impl, parse_identifier, plan_err, required, spark_name,
     struct_schema, Planner,
 };
 use super::proto;
+use crate::pivot::{pivot, unpivot};
 
 fn column(schema: &DFSchema, i: usize) -> Expr {
     Expr::Column(Column::from(schema.qualified_field(i)))
@@ -78,69 +77,85 @@ impl Planner {
                 .map(|e| Ok((spark_name(e), self.expr(e, &schema)?)))
                 .collect::<Result<_>>()?,
             None => {
-                let id_names: Vec<String> =
-                    ids.iter().map(|e| e.schema_name().to_string()).collect();
-                schema
-                    .iter()
+                // `ids` can have names, under aliases.
+                let is_id = |c: &Expr| ids.iter().any(|id| id.clone().unalias() == *c);
+                let columns = (0..schema.fields().len()).map(|i| column(&schema, i));
+                columns
                     .enumerate()
-                    .filter(|(_, (_, f))| !id_names.iter().any(|n| n == f.name()))
-                    .map(|(i, (_, f))| (f.name().clone(), column(&schema, i)))
+                    .filter(|(_, c)| !is_id(c))
+                    .map(|(i, c)| (schema.field(i).name().clone(), c))
                     .collect()
             }
         };
+        let sources = values.into_iter().map(|(name, e)| (name, vec![e]));
+        let clause = UnpivotClause {
+            ids,
+            sources: sources.collect(),
+            name_column: u.variable_column_name.clone(),
+            value_columns: vec![u.value_column_name.clone()],
+            include_nulls: true,
+        };
+        unpivot(input, clause)
+    }
+
+    /// `df.groupBy(..).pivot(column, values).agg(..)`. Without values, they are those of the
+    /// column, which a query looks up here.
+    pub(super) async fn pivot(
+        &mut self,
+        input: LogicalPlan,
+        group_by: Vec<Expr>,
+        p: &proto::aggregate::Pivot,
+        aggregates: &[proto::Expression],
+    ) -> Result<LogicalPlan> {
+        const MAX_VALUES: usize = 10_000;
+        let schema = Arc::clone(input.schema());
+        let column = self.expr(required(&p.col, "pivot column")?, &schema)?;
+        let mut values = p.values.iter().map(literal).collect::<Result<Vec<_>>>()?;
         if values.is_empty() {
-            return plan_err(
-                "[UNPIVOT_REQUIRES_VALUE_COLUMNS] At least one value column needs to be \
-                 specified for UNPIVOT, all columns specified as ids.",
-            );
+            let distinct = LogicalPlanBuilder::from(input.clone())
+                .project(vec![column.clone().alias("value")])?
+                .distinct()?
+                .limit(0, Some(MAX_VALUES + 1))?
+                .sort(vec![col("value").sort(true, true)])?
+                .build()?;
+            let batches = DataFrame::new(self.ctx.state(), distinct).collect().await?;
+            for batch in &batches {
+                for row in 0..batch.num_rows() {
+                    values.push(ScalarValue::try_from_array(batch.column(0), row)?);
+                }
+            }
+            if values.len() > MAX_VALUES {
+                return plan_err(format!(
+                    "The pivot column {column} has more than {MAX_VALUES} distinct values, this \
+                     could indicate an error. If this was intended, set \
+                     spark.sql.pivotMaxValues to at least the number of distinct values of the \
+                     pivot column."
+                ));
+            }
         }
-        let types = values
+        let aggregates = aggregates
             .iter()
-            .map(|(_, e)| e.get_type(&schema))
-            .collect::<Result<Vec<_>>>()?;
-        let compatible =
-            types.iter().all(|t| t.is_numeric()) || types.windows(2).all(|w| w[0] == w[1]);
-        let value_type = compatible
-            .then(|| type_union_resolution(&types))
-            .flatten()
-            .ok_or_else(|| {
-                let listed: Vec<String> = values
-                    .iter()
-                    .zip(&types)
-                    .map(|((n, _), t)| format!("`{n}` {t}"))
-                    .collect();
-                DataFusionError::Plan(format!(
-                    "[UNPIVOT_VALUE_DATA_TYPE_MISMATCH] Unpivot value columns must share a least \
-                     common type, some types do not: [{}].",
-                    listed.join(", ")
-                ))
-            })?;
-        // One array of (variable, value) structs a row, unnested, gives Spark's order: each row's
-        // values in turn.
-        let pairs = values
-            .into_iter()
-            .map(|(name, value)| {
-                named_struct(vec![
-                    lit("var"),
-                    lit(name),
-                    lit("val"),
-                    cast(value, value_type.clone()),
-                ])
+            .map(|e| {
+                Ok(match self.named_expr(e, &schema)? {
+                    Expr::Alias(a) => (*a.expr, a.name),
+                    e => {
+                        let name = e.schema_name().to_string();
+                        (e, name)
+                    }
+                })
             })
-            .collect::<Vec<_>>();
-        let n = ids.len();
-        let mut exprs = ids;
-        exprs.push(self.function_call("make_array", pairs)?.alias("__unpivot"));
-        let projected = LogicalPlanBuilder::from(input)
-            .project(exprs)?
-            .unnest_column("__unpivot")?
-            .build()?;
-        let out = Arc::clone(projected.schema());
-        let pair = column(&out, n);
-        let mut exprs: Vec<Expr> = (0..n).map(|i| column(&out, i)).collect();
-        exprs.push(pair.clone().field("var").alias(&u.variable_column_name));
-        exprs.push(pair.field("val").alias(&u.value_column_name));
-        LogicalPlanBuilder::from(projected).project(exprs)?.build()
+            .collect::<Result<Vec<_>>>()?;
+        let values = values.into_iter().map(|v| PivotValue {
+            parts: vec![lit(v)],
+            alias: None,
+        });
+        let clause = PivotClause {
+            group_by,
+            columns: vec![column],
+            values: values.collect(),
+            aggregates,
+        };
+        pivot(input, clause, self.state.config_options())
     }
 
     /// `df.to(schema)`: the columns of `schema`, found by name and cast to its types.

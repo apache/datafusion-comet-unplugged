@@ -240,6 +240,7 @@ fn relations() {
     same("SELECT * FROM t PIVOT (sum(x) AS s FOR c IN ('a' AS a, 'b'))");
     same("SELECT * FROM t PIVOT (avg(x) + 1 AS a FOR (c, d) IN ((1, 'a'), (2, 'b')))");
     same("SELECT * FROM t UNPIVOT INCLUDE NULLS (v FOR n IN (a, b AS bb))");
+    same("FROM t |> PIVOT (sum(x) FOR c IN ('a')) |> UNPIVOT (v FOR n IN (a, b))");
     same("SELECT * FROM t LATERAL VIEW explode(arr) e AS x");
     same("SELECT * FROM t LATERAL VIEW OUTER posexplode(arr) e AS p, x");
     // A table named like a time travel keyword can still be aliased.

@@ -17,9 +17,9 @@ Measured with datafusion-spark 56.1.0, DataFusion 56.0.0 and Ballista 56.0.0, ag
 | | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
 | [Functions](functions.md) | 355 | 54 | 6 | 1 | 33 | 66 | 515 |
-| [SQL syntax](sql.md) | 61 |  |  | 1 | 14 |  | 76 |
+| [SQL syntax](sql.md) | 64 |  |  | 1 | 12 |  | 77 |
 | [Types and casts](types.md) | 38 |  |  |  | 1 | 1 | 40 |
-| [Spark Connect](spark-connect.md) | 37 |  | 1 | 1 | 18 |  | 57 |
+| [Spark Connect](spark-connect.md) | 39 |  | 1 | 1 | 17 |  | 58 |
 
 ## Comet's SQL file tests
 
@@ -27,7 +27,7 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 
 | Tests | Pass | Total | |
 |---|---|---|---|
-| `expressions/aggregate` | 413 | 551 | 75% |
+| `expressions/aggregate` | 444 | 551 | 81% |
 | `expressions/array` | 826 | 1055 | 78% |
 | `expressions/bitwise` | 18 | 18 | 100% |
 | `expressions/cast` | 288 | 321 | 90% |
@@ -50,7 +50,7 @@ Queries of the Comet plugin's [SQL file tests](https://datafusion.apache.org/com
 | `join` | 54 | 56 | 96% |
 | `operators` | 73 | 92 | 79% |
 | `windows` | 149 | 199 | 75% |
-| **All** | 4095 | 5397 | 76% |
+| **All** | 4126 | 5397 | 76% |
 
 <!-- End of the part written by tests/coverage/coverage.py. -->
 

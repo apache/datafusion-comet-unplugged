@@ -24,6 +24,9 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
   a scalar function too.
 - `PlannerExtension` has `has_function` and `plan_function`, with which `src/expand.rs` plans functions as
   other expressions.
+- `PIVOT` and `UNPIVOT` are planned in part here and in part by `PlannerExtension`, and can follow `|>`. In the
+  AST they no longer hold the table, so that the pipe operators share them.
+- The name of an aggregate with a `FILTER` is Spark's.
 
 ## Known gaps
 
