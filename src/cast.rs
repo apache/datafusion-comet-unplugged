@@ -874,6 +874,10 @@ fn parse_decimal(text: &str, precision: u8, scale: i8) -> Converted<i128> {
     let digits: Vec<i128> = digits.collect();
     // How many digits there are before the last one that is kept.
     let kept = digits.len() as i64 - from_scale + i64::from(scale);
+    // The limit holds for zeros too.
+    if digits.is_empty() && from_scale < -37 {
+        return Err(Invalid::Overflow);
+    }
     if digits.is_empty() || kept < 0 {
         return Ok(0);
     }
