@@ -32,6 +32,8 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
 - `DIV` by zero is `NULL` without ANSI mode.
 - A literal `INTERVAL DAY` is marked in its metadata, as a date plus days is a date and not a timestamp.
   Strings and numbers are cast to intervals of days and less here, and not by Arrow.
+- `ORDER BY` looks names up in the select list before the input, also inside an expression. `HAVING` does so
+  for names that are not in `GROUP BY`.
 
 ## Known gaps
 

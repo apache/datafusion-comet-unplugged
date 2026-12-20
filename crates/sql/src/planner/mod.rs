@@ -303,6 +303,45 @@ pub(crate) struct PlannerContext {
     /// Select-list aliases that `GROUP BY`, `HAVING`, `QUALIFY` and
     /// `ORDER BY` may refer to, by lowercase name.
     aliases: HashMap<String, Expr>,
+    /// The columns of the select list, which `ORDER BY` and `HAVING` look at
+    /// before or after those of the input.
+    outputs: Outputs,
+}
+
+/// The named columns of a select list, for the clauses that refer to them.
+#[derive(Debug, Clone, Default)]
+struct Outputs {
+    columns: Vec<(String, Expr)>,
+    /// For `HAVING`, the expressions of `GROUP BY`, which come first.
+    grouped: Option<Vec<Expr>>,
+}
+
+impl Outputs {
+    fn new(select_exprs: &[Expr], grouped: Option<Vec<Expr>>) -> Self {
+        let columns = select_exprs.iter().filter_map(|e| match e {
+            Expr::Alias(alias) => {
+                Some((alias.name.to_lowercase(), (*alias.expr).clone()))
+            }
+            Expr::Column(column) => Some((column.name.to_lowercase(), e.clone())),
+            _ => None,
+        });
+        Self {
+            columns: columns.collect(),
+            grouped,
+        }
+    }
+
+    /// The different expressions that have the name `name`.
+    fn find(&self, name: &str) -> Vec<&Expr> {
+        let name = name.to_lowercase();
+        let mut found: Vec<&Expr> = vec![];
+        for (_, e) in self.columns.iter().filter(|(n, _)| *n == name) {
+            if !found.contains(&e) {
+                found.push(e);
+            }
+        }
+        found
+    }
 }
 
 impl PlannerContext {
@@ -312,6 +351,7 @@ impl PlannerContext {
         let mut ctx = self.clone();
         ctx.outer_schemas.push(outer);
         ctx.aliases.clear();
+        ctx.outputs = Outputs::default();
         ctx.windows.clear();
         ctx
     }
@@ -321,6 +361,7 @@ impl PlannerContext {
     fn for_derived(&self) -> Self {
         let mut ctx = self.clone();
         ctx.aliases.clear();
+        ctx.outputs = Outputs::default();
         ctx.windows.clear();
         ctx
     }

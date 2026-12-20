@@ -320,7 +320,19 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                     CastKind::TryCast => try_cast(expr, data_type),
                 })
             }
-            ast::Expr::Function(function) => self.plan_function(function, schema, ctx),
+            ast::Expr::Function(function) => {
+                let name = function.name.to_string().to_lowercase();
+                if function.over.is_none()
+                    && self.context.get_aggregate_meta(&name).is_none()
+                {
+                    return self.plan_function(function, schema, ctx);
+                }
+                // The arguments of aggregates are columns of the input.
+                let outputs = std::mem::take(&mut ctx.outputs);
+                let planned = self.plan_function(function, schema, ctx);
+                ctx.outputs = outputs;
+                planned
+            }
             ast::Expr::Lambda { .. } => {
                 plan_err!(
                     "A lambda function can only be an argument of a higher-order function"
@@ -1052,7 +1064,22 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 Some(Arc::clone(field)),
             )));
         }
-        match lookup_column(schema, None, name) {
+        let input = lookup_column(schema, None, name);
+        let of_input = match (&ctx.outputs.grouped, &input) {
+            (Some(grouped), Lookup::Found(q, f)) => grouped.contains(&column_expr(*q, f)),
+            _ => false,
+        };
+        if !of_input {
+            match ctx.outputs.find(name).as_slice() {
+                [] => {}
+                [output] => return Ok((*output).clone()),
+                many => {
+                    let many: Vec<String> = many.iter().map(|e| e.to_string()).collect();
+                    return ambiguous(name, &many);
+                }
+            }
+        }
+        match input {
             Lookup::Found(q, f) => return Ok(column_expr(q, f)),
             Lookup::Ambiguous(candidates) => return ambiguous(name, &candidates),
             Lookup::NotFound => {}
