@@ -1,0 +1,391 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+// SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+//! Functions that [`crate::sql`] and [`crate::connect`] plan as other expressions: those that only
+//! combine other functions, and those whose type or value depends on the session's settings, such as
+//! its time zone.
+
+use std::sync::Arc;
+
+use datafusion::arrow::compute::can_cast_types;
+use datafusion::arrow::datatypes::{DataType, TimeUnit};
+use datafusion::common::config::ConfigOptions;
+use datafusion::common::{plan_err, DFSchema, Result, ScalarValue};
+use datafusion::functions::expr_fn::{coalesce, current_date, date_part, now, nullif};
+use datafusion::logical_expr::planner::PlannerResult;
+use datafusion::logical_expr::{
+    binary_expr, cast, lit, try_cast, Case, Expr, ExprSchemable, Operator, ScalarUDF,
+};
+use datafusion_spark_sql::planner::PlannerExtension;
+
+use crate::connect::catalog_string;
+use crate::{collections, time, try_arithmetic};
+
+/// Plans the functions of this module. Each has no entry among the functions of the session, except
+/// for those in [`ARGUMENTS`].
+#[derive(Debug)]
+pub struct Expander;
+
+const FUNCTIONS: &[&str] = &[
+    "array_prepend",
+    "convert_timezone",
+    "curdate",
+    "current_catalog",
+    "current_database",
+    "current_schema",
+    "current_timestamp",
+    "current_timezone",
+    "date_part",
+    "datepart",
+    "day",
+    "dayofmonth",
+    "dayofyear",
+    "decode",
+    "e",
+    "isnotnull",
+    "isnull",
+    "localtimestamp",
+    "make_timestamp",
+    "make_timestamp_ltz",
+    "map_contains_key",
+    "month",
+    "now",
+    "nullifzero",
+    "quarter",
+    "timestamp_micros",
+    "timestamp_millis",
+    "timestamp_seconds",
+    "to_timestamp",
+    "to_timestamp_ltz",
+    "to_unix_timestamp",
+    "try_add",
+    "try_divide",
+    "try_make_timestamp",
+    "try_make_timestamp_ltz",
+    "try_mod",
+    "try_multiply",
+    "try_subtract",
+    "try_to_timestamp",
+    "try_validate_utf8",
+    "typeof",
+    "unix_timestamp",
+    "validate_utf8",
+    "weekofyear",
+    "year",
+    "zeroifnull",
+];
+
+/// A type that Spark casts an argument to, where the function that is registered does not.
+#[derive(Clone, Copy)]
+enum To {
+    Date,
+    Timestamp,
+    Int,
+}
+
+const ARGUMENTS: &[(&str, &[To])] = &[
+    ("add_months", &[To::Date, To::Int]),
+    ("date_add", &[To::Date, To::Int]),
+    ("date_sub", &[To::Date, To::Int]),
+    ("dateadd", &[To::Date, To::Int]),
+    ("dayofweek", &[To::Date]),
+    ("hour", &[To::Timestamp]),
+    ("last_day", &[To::Date]),
+    ("minute", &[To::Timestamp]),
+    ("second", &[To::Timestamp]),
+    ("weekday", &[To::Date]),
+];
+
+impl PlannerExtension for Expander {
+    fn has_function(&self, name: &str) -> bool {
+        FUNCTIONS.contains(&name) || ARGUMENTS.iter().any(|(n, _)| *n == name)
+    }
+
+    fn plan_function(
+        &self,
+        name: &str,
+        args: Vec<Expr>,
+        schema: &DFSchema,
+        options: &ConfigOptions,
+    ) -> Result<PlannerResult<Vec<Expr>>> {
+        let call = Call {
+            name,
+            schema,
+            options,
+        };
+        if let Some((_, types)) = ARGUMENTS.iter().find(|(n, _)| *n == name) {
+            let mut args = args;
+            for (arg, to) in args.iter_mut().zip(*types) {
+                *arg = call.argument(arg.clone(), *to)?;
+            }
+            return Ok(PlannerResult::Original(args));
+        }
+        call.expand(args)
+    }
+}
+
+struct Call<'a> {
+    name: &'a str,
+    schema: &'a DFSchema,
+    options: &'a ConfigOptions,
+}
+
+/// The part of a date or time that a function returns.
+fn part_of(function: &str) -> Option<&'static str> {
+    Some(match function {
+        "year" => "year",
+        "month" => "month",
+        "day" | "dayofmonth" => "day",
+        "dayofyear" => "doy",
+        "quarter" => "quarter",
+        "weekofyear" => "week",
+        _ => return None,
+    })
+}
+
+impl Call<'_> {
+    fn type_of(&self, e: &Expr) -> Result<DataType> {
+        e.get_type(self.schema)
+    }
+
+    fn time_zone(&self) -> Arc<str> {
+        let zone = self.options.execution.time_zone.as_ref();
+        zone.map_or("UTC", |z| z.as_str()).into()
+    }
+
+    /// The type of `TIMESTAMP`.
+    fn timestamp(&self) -> DataType {
+        DataType::Timestamp(TimeUnit::Microsecond, Some(self.time_zone()))
+    }
+
+    fn argument(&self, arg: Expr, to: To) -> Result<Expr> {
+        let given = self.type_of(&arg)?;
+        let is_time = matches!(given, DataType::Date32 | DataType::Timestamp(..));
+        Ok(match to {
+            To::Date if given != DataType::Date32 && (is_time || given.is_string()) => {
+                cast(arg, DataType::Date32)
+            }
+            To::Timestamp if given.is_string() || given == DataType::Date32 => {
+                cast(arg, self.timestamp())
+            }
+            To::Int if given.is_string() || matches!(given, DataType::Int8 | DataType::Int16) => {
+                cast(arg, DataType::Int32)
+            }
+            _ => arg,
+        })
+    }
+
+    fn wrong_number<T>(&self, given: usize) -> Result<T> {
+        plan_err!(
+            "[WRONG_NUM_ARGS.WITHOUT_SUGGESTION] The `{}` function cannot take {given} arguments. \
+             SQLSTATE: 42605",
+            self.name
+        )
+    }
+
+    fn take<const N: usize>(&self, args: Vec<Expr>) -> Result<[Expr; N]> {
+        <[Expr; N]>::try_from(args).or_else(|args| self.wrong_number(args.len()))
+    }
+
+    /// `function(args)`, whose timestamps in UTC become those of the session.
+    fn timestamps(&self, function: &Arc<ScalarUDF>, args: Vec<Expr>) -> Expr {
+        cast(function.call(args), self.timestamp())
+    }
+
+    fn expand(&self, args: Vec<Expr>) -> Result<PlannerResult<Vec<Expr>>> {
+        let session = |value: &str| lit(value.to_string());
+        if let Some(part) = part_of(self.name) {
+            let [arg] = self.take(args)?;
+            let given = self.type_of(&arg)?;
+            if !(given.is_string() || given.is_null() || given.is_temporal()) {
+                return self.mismatch(&given);
+            }
+            let arg = if given.is_string() || given.is_null() {
+                cast(arg, DataType::Date32)
+            } else {
+                arg
+            };
+            return Ok(PlannerResult::Planned(date_part(lit(part), arg)));
+        }
+        let planned = match self.name {
+            "isnull" => self.take::<1>(args)?[0].clone().is_null(),
+            "isnotnull" => self.take::<1>(args)?[0].clone().is_not_null(),
+            "nullifzero" => {
+                let [arg] = self.take(args)?;
+                let given = self.type_of(&arg)?;
+                let zero = if given.is_numeric() {
+                    cast(lit(0), given)
+                } else {
+                    lit(0)
+                };
+                nullif(arg, zero)
+            }
+            "zeroifnull" => {
+                let [arg] = self.take(args)?;
+                coalesce(vec![arg, lit(0)])
+            }
+            "typeof" => {
+                let [arg] = self.take(args)?;
+                lit(catalog_string(&self.type_of(&arg)?))
+            }
+            "e" => {
+                self.take::<0>(args)?;
+                lit(std::f64::consts::E)
+            }
+            "current_catalog" => {
+                self.take::<0>(args)?;
+                session(&self.options.catalog.default_catalog)
+            }
+            "current_database" | "current_schema" => {
+                self.take::<0>(args)?;
+                session(&self.options.catalog.default_schema)
+            }
+            "current_timezone" => {
+                self.take::<0>(args)?;
+                session(&self.time_zone())
+            }
+            "now" | "current_timestamp" => {
+                self.take::<0>(args)?;
+                cast(now(), self.timestamp())
+            }
+            "curdate" => {
+                self.take::<0>(args)?;
+                current_date()
+            }
+            "localtimestamp" => {
+                self.take::<0>(args)?;
+                let local = DataType::Timestamp(TimeUnit::Microsecond, None);
+                cast(cast(now(), self.timestamp()), local)
+            }
+            "validate_utf8" => {
+                let [arg] = self.take(args)?;
+                cast(arg, DataType::Utf8)
+            }
+            "try_validate_utf8" => {
+                let [arg] = self.take(args)?;
+                // The cast of bytes to a string fails where they are not one.
+                match arg {
+                    Expr::Cast(c) if c.field.data_type() == &DataType::Utf8 => {
+                        try_cast(*c.expr, DataType::Utf8)
+                    }
+                    arg => try_cast(arg, DataType::Utf8),
+                }
+            }
+            "array_prepend" => return self.array_prepend(args),
+            "decode" if args.len() != 2 => self.decode_cases(args)?,
+            "map_contains_key" => {
+                let [map, key] = self.take(args)?;
+                collections::map_contains_key(map, key, self.schema)?
+            }
+            "date_part" | "datepart" => {
+                let [part, time] = self.take(args)?;
+                return self.date_part(part, time);
+            }
+            "timestamp_seconds" => self.timestamps(&time::timestamp_seconds(), args),
+            "timestamp_millis" => self.timestamps(&time::timestamp_millis(), args),
+            "timestamp_micros" => self.timestamps(&time::timestamp_micros(), args),
+            "to_timestamp" | "to_timestamp_ltz" => self.timestamps(&time::parse(false), args),
+            "try_to_timestamp" => self.timestamps(&time::parse(true), args),
+            "make_timestamp" | "make_timestamp_ltz" => self.timestamps(&time::make(false), args),
+            "try_make_timestamp" | "try_make_timestamp_ltz" => {
+                self.timestamps(&time::make(true), args)
+            }
+            "unix_timestamp" | "to_unix_timestamp" => {
+                let args = if args.is_empty() && self.name == "unix_timestamp" {
+                    vec![now()]
+                } else {
+                    args
+                };
+                time::unix_timestamp().call(args)
+            }
+            "convert_timezone" => {
+                let mut args = args;
+                if args.len() == 2 {
+                    args.insert(0, lit(self.time_zone().to_string()));
+                }
+                time::convert_timezone().call(args)
+            }
+            "try_add" | "try_subtract" | "try_multiply" | "try_divide" | "try_mod" => {
+                let [left, right] = self.take(args)?;
+                try_arithmetic::plan(self.name, left, right, self.schema)?
+            }
+            _ => return Ok(PlannerResult::Original(args)),
+        };
+        Ok(PlannerResult::Planned(planned))
+    }
+
+    fn mismatch<T>(&self, given: &DataType) -> Result<T> {
+        plan_err!(
+            "[DATATYPE_MISMATCH.UNEXPECTED_INPUT_TYPE] Cannot resolve `{}` due to data type \
+             mismatch: it does not take {}. SQLSTATE: 42K09",
+            self.name,
+            catalog_string(given)
+        )
+    }
+
+    fn array_prepend(&self, args: Vec<Expr>) -> Result<PlannerResult<Vec<Expr>>> {
+        let [array, item] = self.take(args)?;
+        let (array, item) = collections::with_common_item(self.name, array, item, self.schema)?;
+        Ok(PlannerResult::Planned(
+            collections::array_prepend().call(vec![array, item]),
+        ))
+    }
+
+    /// `decode(value, search, result, ..[, default])`, in which NULL is equal to NULL.
+    fn decode_cases(&self, args: Vec<Expr>) -> Result<Expr> {
+        if args.len() < 2 {
+            return self.wrong_number(args.len());
+        }
+        let mut args = args.into_iter();
+        let value = args.next().expect("there are at least three arguments");
+        let mut cases = vec![];
+        let mut default = None;
+        while let Some(search) = args.next() {
+            let Some(result) = args.next() else {
+                default = Some(Box::new(search));
+                break;
+            };
+            let same = binary_expr(value.clone(), Operator::IsNotDistinctFrom, search);
+            cases.push((Box::new(same), Box::new(result)));
+        }
+        Ok(Expr::Case(Case::new(None, cases, default)))
+    }
+
+    /// The seconds of a time have a fraction, which those of `second` do not.
+    fn date_part(&self, part: Expr, time: Expr) -> Result<PlannerResult<Vec<Expr>>> {
+        let seconds = matches!(
+            &part,
+            Expr::Literal(ScalarValue::Utf8(Some(p)), _)
+                if matches!(p.to_lowercase().as_str(), "s" | "sec" | "second" | "seconds" | "secs")
+        );
+        let given = self.type_of(&time)?;
+        let time = if given.is_string() {
+            cast(time, self.timestamp())
+        } else {
+            time
+        };
+        let is_time = given.is_string() || matches!(given, DataType::Timestamp(..));
+        Ok(if seconds && is_time {
+            PlannerResult::Planned(time::seconds().call(vec![time]))
+        } else {
+            PlannerResult::Original(vec![part, time])
+        })
+    }
+}
+
+/// Casts `e` to `to`, if it is not of that type.
+pub fn cast_to(e: Expr, to: &DataType, schema: &DFSchema) -> Result<Expr> {
+    let from = e.get_type(schema)?;
+    if &from == to {
+        return Ok(e);
+    }
+    if !can_cast_types(&from, to) {
+        return plan_err!(
+            "[DATATYPE_MISMATCH] cannot cast {} to {}. SQLSTATE: 42K09",
+            catalog_string(&from),
+            catalog_string(to)
+        );
+    }
+    Ok(cast(e, to.clone()))
+}

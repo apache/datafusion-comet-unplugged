@@ -40,7 +40,9 @@ use super::proto::relation::RelType;
 use super::proto::{self, Expression, Relation};
 use super::select::Item;
 use super::types::{arrow_type, parse_type_string};
+use crate::expand::Expander;
 use crate::sql::{plan_expr, plan_sql};
+use datafusion_spark_sql::planner::PlannerExtension;
 
 pub struct Planner {
     pub(super) ctx: SessionContext,
@@ -856,6 +858,12 @@ impl Planner {
             return self.binary(op, sql_op, l, r, schema);
         }
         let mut args = args;
+        if Expander.has_function(&lower) && !distinct {
+            match Expander.plan_function(&lower, args, schema, self.state.config_options())? {
+                PlannerResult::Planned(e) => return Ok(e),
+                PlannerResult::Original(original) => args = original,
+            }
+        }
         let one = |args: &mut Vec<Expr>| -> Result<Expr> {
             if args.len() != 1 {
                 return plan_err(format!("{name} takes one argument"));

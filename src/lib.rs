@@ -15,15 +15,22 @@
 //! [Apache DataFusion Ballista]: https://datafusion.apache.org/ballista/
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
+pub mod collections;
 pub mod connect;
 pub mod datetime;
+pub mod expand;
 pub mod functions;
 pub mod generate;
 pub mod lambda;
 pub mod logging;
 pub mod optimizer;
 pub mod planner;
+pub mod regex;
 pub mod sql;
+pub mod strings;
+pub mod time;
+pub mod try_arithmetic;
+pub mod udf;
 
 use std::collections::HashMap;
 use std::sync::Arc;
@@ -63,9 +70,12 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
     let state = session_state_with_s3_support(config)?;
     let mut rules = state.optimizers().to_vec();
     rules.insert(0, Arc::new(optimizer::IsolateVolatileFilters));
+    let mut physical_rules = state.physical_optimizers().to_vec();
+    physical_rules.insert(0, Arc::new(optimizer::StableLambdaVariables));
     let mut builder = SessionStateBuilder::new_from_existing(state)
         .with_spark_features()
-        .with_optimizer_rules(rules);
+        .with_optimizer_rules(rules)
+        .with_physical_optimizer_rules(physical_rules);
     builder
         .expr_planners()
         .get_or_insert_with(Vec::new)
@@ -77,6 +87,11 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(datetime::datetime_functions())
         .chain(comet_unplugged_functions::scalar_functions())
         .chain([lambda::array_sort()])
+        .chain(regex::regex_functions())
+        .chain(strings::string_functions())
+        .chain(collections::collection_functions())
+        .chain(try_arithmetic::functions())
+        .chain(time::time_functions())
     {
         state.register_udf(f)?;
     }
@@ -96,7 +111,13 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
 
 /// Spark's names for functions that are registered under other names: `mean` stays as Spark's
 /// `avg`, and the rest are names Spark has that DataFusion spells differently.
-const SCALAR_ALIASES: &[(&str, &str)] = &[("starts_with", "startswith"), ("ends_with", "endswith")];
+const SCALAR_ALIASES: &[(&str, &str)] = &[
+    ("starts_with", "startswith"),
+    ("ends_with", "endswith"),
+    ("lower", "lcase"),
+    ("upper", "ucase"),
+    ("signum", "sign"),
+];
 const AGGREGATE_ALIASES: &[(&str, &str)] = &[
     ("avg", "mean"),
     ("approx_distinct", "approx_count_distinct"),

@@ -12,10 +12,12 @@ use std::sync::Arc;
 
 use datafusion::arrow::datatypes::{DataType, IntervalUnit, TimeUnit};
 use datafusion::arrow::util::pretty::pretty_format_batches;
-use datafusion::common::{Result, TableReference};
+use datafusion::common::{DFSchema, Result, TableReference};
+use datafusion::config::ConfigOptions;
 use datafusion::error::DataFusionError;
 use datafusion::execution::SessionStateBuilder;
-use datafusion::logical_expr::LogicalPlan;
+use datafusion::logical_expr::planner::PlannerResult;
+use datafusion::logical_expr::{Expr, LogicalPlan, lit};
 use datafusion::prelude::SessionContext;
 use datafusion_spark::SessionStateBuilderSpark;
 use datafusion_spark_sql::ast::{ExtensionNode, Ident, Statement};
@@ -474,6 +476,43 @@ async fn parser_and_planner_extensions() {
     assert!(result.contains("| 3 "), "{result}");
     // The core parser does not know the statement.
     assert!(SparkSql::new().parse("SHOW ROW COUNT u").is_err());
+}
+
+/// Plans `one()` as 1, and `abs(x)` as `abs(-x)`.
+#[derive(Debug)]
+struct Functions;
+
+impl PlannerExtension for Functions {
+    fn has_function(&self, name: &str) -> bool {
+        matches!(name, "one" | "abs")
+    }
+
+    fn plan_function(
+        &self,
+        name: &str,
+        args: Vec<Expr>,
+        _schema: &DFSchema,
+        _options: &ConfigOptions,
+    ) -> Result<PlannerResult<Vec<Expr>>> {
+        Ok(match name {
+            "one" => PlannerResult::Planned(lit(1)),
+            _ => PlannerResult::Original(args.into_iter().map(|a| -a).collect()),
+        })
+    }
+}
+
+#[tokio::test]
+async fn extensions_plan_functions() {
+    let ctx = context().await;
+    let spark = SparkSql::new().with_planner_extension(Arc::new(Functions));
+    let plan = spark
+        .create_logical_plan(&ctx.state(), "SELECT one(), abs(2), ceil(3)")
+        .await
+        .unwrap()
+        .to_string();
+    for expected in ["Int32(1)", "abs((- Int32(2)))", "ceil(Int32(3))"] {
+        assert!(plan.contains(expected), "{plan}");
+    }
 }
 
 /// One row of one column, as text.

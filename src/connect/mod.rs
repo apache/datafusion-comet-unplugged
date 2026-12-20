@@ -25,3 +25,4 @@ pub mod proto {
 }
 
 pub use service::{Backend, SparkConnectServer};
+pub(crate) use types::catalog_string;

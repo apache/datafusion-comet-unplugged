@@ -20,6 +20,10 @@ git diff --no-index <datafusion-spark>/crates/sql crates/sql
 - `Cargo.toml` gives versions itself instead of taking them from a workspace. `rustfmt.toml` is
   upstream's, so that `cargo fmt` leaves the copied code as it is.
 - `array[index]` calls `spark_array_item` if the session has it, which checks the index in ANSI mode.
+- A call with a lambda function tries the higher-order functions first, so that `array_sort` can be one and
+  a scalar function too.
+- `PlannerExtension` has `has_function` and `plan_function`, with which `src/expand.rs` plans functions as
+  other expressions.
 
 ## Known gaps
 

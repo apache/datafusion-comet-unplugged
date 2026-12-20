@@ -8,6 +8,8 @@
 //! A query that `datafusion-spark-sql` cannot plan is an error. DataFusion could plan some of
 //! them, but not always with Spark's meaning: it ignores `TABLESAMPLE`, for one.
 
+use std::sync::Arc;
+
 use datafusion::common::config::Dialect;
 use datafusion::common::{plan_err, DFSchema};
 use datafusion::error::Result;
@@ -18,13 +20,20 @@ use datafusion::sql::sqlparser::ast::Statement;
 use datafusion_spark_sql::lexer::tokenize;
 use datafusion_spark_sql::session::SparkSql;
 
+use crate::expand::Expander;
+
+/// The parser and planner, with the functions of [`crate::expand`].
+fn spark_sql() -> SparkSql {
+    SparkSql::new().with_planner_extension(Arc::new(Expander))
+}
+
 /// Plans the one statement in `sql`, in the dialect of the session's settings.
 pub async fn plan_sql(state: &SessionState, sql: &str) -> Result<LogicalPlan> {
     let options = state.config_options();
     if options.sql_parser.dialect != Dialect::Spark {
         return state.create_logical_plan(sql).await;
     }
-    let spark = SparkSql::new();
+    let spark = spark_sql();
     let error = match spark.parse(sql) {
         Ok(statements) => {
             return match statements.as_slice() {
@@ -46,7 +55,7 @@ pub fn plan_expr(state: &SessionState, sql: &str, schema: &DFSchema) -> Result<E
     if state.config_options().sql_parser.dialect != Dialect::Spark {
         return state.create_logical_expr(sql, schema);
     }
-    SparkSql::new().create_logical_expr(state, sql, schema)
+    spark_sql().create_logical_expr(state, sql, schema)
 }
 
 /// True for the statements that hold a query or expressions, which only `datafusion-spark-sql`

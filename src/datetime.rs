@@ -39,7 +39,7 @@ pub fn datetime_functions() -> Vec<Arc<ScalarUDF>> {
 
 const TIMESTAMP_PATTERN: &str = "yyyy-MM-dd HH:mm:ss";
 
-const MONTHS: [&str; 12] = [
+pub(crate) const MONTHS: [&str; 12] = [
     "January",
     "February",
     "March",
@@ -67,22 +67,24 @@ const DAYS: [&str; 7] = [
 
 /// One part of a pattern.
 #[derive(Debug, PartialEq)]
-enum Item {
+pub(crate) enum Item {
     Literal(String),
     /// A letter, and how many times it is repeated.
     Field(char, usize),
+    /// The start and the end of a part that text to parse need not have. Formatting writes it.
+    Optional(bool),
 }
 
 /// A parsed pattern.
 #[derive(Debug)]
-struct Pattern {
-    items: Vec<Item>,
+pub(crate) struct Pattern {
+    pub items: Vec<Item>,
     /// With an era, `y` is the year in it. Without one, it is the proleptic year, as in Spark.
     has_era: bool,
 }
 
 impl Pattern {
-    fn parse(pattern: &str) -> Result<Self> {
+    pub fn parse(pattern: &str) -> Result<Self> {
         let mut items = vec![];
         let mut literal = String::new();
         let mut chars = pattern.chars().peekable();
@@ -114,9 +116,17 @@ impl Pattern {
                     }
                     items.push(Item::Field(c, count));
                 }
-                // When formatting, an optional section is always there.
-                '[' => optional_sections += 1,
-                ']' if optional_sections > 0 => optional_sections -= 1,
+                '[' | ']' if c == '[' || optional_sections > 0 => {
+                    if !literal.is_empty() {
+                        items.push(Item::Literal(std::mem::take(&mut literal)));
+                    }
+                    items.push(Item::Optional(c == '['));
+                    if c == '[' {
+                        optional_sections += 1;
+                    } else {
+                        optional_sections -= 1;
+                    }
+                }
                 ']' | '#' | '{' | '}' => return unrecognized_pattern(pattern),
                 c => literal.push(c),
             }
@@ -132,6 +142,7 @@ impl Pattern {
         for item in &self.items {
             match item {
                 Item::Literal(text) => out.push_str(text),
+                Item::Optional(_) => {}
                 Item::Field(letter, count) => self.field(*letter, *count, time, out)?,
             }
         }
@@ -247,7 +258,7 @@ fn invalid_pattern<T>(pattern: &str) -> Result<T> {
     )
 }
 
-fn unrecognized_pattern<T>(pattern: &str) -> Result<T> {
+pub(crate) fn unrecognized_pattern<T>(pattern: &str) -> Result<T> {
     exec_err!(
         "[INCONSISTENT_BEHAVIOR_CROSS_VERSION.DATETIME_PATTERN_RECOGNITION] Fail to recognize \
          '{pattern}' pattern in the DateTimeFormatter. SQLSTATE: 42K0B"
@@ -255,7 +266,7 @@ fn unrecognized_pattern<T>(pattern: &str) -> Result<T> {
 }
 
 /// The session's time zone.
-struct Zone<'a> {
+pub(crate) struct Zone<'a> {
     id: &'a str,
     kind: ZoneKind,
 }
@@ -266,7 +277,7 @@ enum ZoneKind {
 }
 
 impl<'a> Zone<'a> {
-    fn parse(id: Option<&'a str>) -> Result<Self> {
+    pub fn parse(id: Option<&'a str>) -> Result<Self> {
         let id = id.unwrap_or("UTC");
         let kind = if let Ok(tz) = id.parse() {
             ZoneKind::Named(tz)
@@ -279,7 +290,7 @@ impl<'a> Zone<'a> {
     }
 
     /// The local time at an instant.
-    fn at(&self, utc: NaiveDateTime) -> LocalTime<'_> {
+    pub fn at(&self, utc: NaiveDateTime) -> LocalTime<'_> {
         let (offset, abbreviation) = match &self.kind {
             ZoneKind::Named(tz) => {
                 let offset = tz.offset_from_utc_datetime(&utc);
@@ -297,7 +308,7 @@ impl<'a> Zone<'a> {
 
     /// `local` in this zone. A time that the clocks skip moves forward, and of one that they
     /// repeat it is the first, as in Java.
-    fn at_local(&self, local: NaiveDateTime) -> LocalTime<'_> {
+    pub fn at_local(&self, local: NaiveDateTime) -> LocalTime<'_> {
         let offset_of = |local: &NaiveDateTime| match &self.kind {
             ZoneKind::Named(tz) => match tz.offset_from_local_datetime(local) {
                 MappedLocalTime::Single(o) | MappedLocalTime::Ambiguous(o, _) => Some(o.fix()),
@@ -313,14 +324,18 @@ impl<'a> Zone<'a> {
 }
 
 /// A date and time in a time zone.
-struct LocalTime<'a> {
+pub(crate) struct LocalTime<'a> {
     zone: &'a Zone<'a>,
-    local: NaiveDateTime,
+    pub local: NaiveDateTime,
     offset: FixedOffset,
     abbreviation: Option<String>,
 }
 
 impl LocalTime<'_> {
+    pub fn utc(&self) -> NaiveDateTime {
+        self.local - self.offset
+    }
+
     fn zone_name(&self, full: bool) -> Result<String> {
         if matches!(self.zone.id, "UTC" | "Etc/UTC") {
             let name = if full {
@@ -430,7 +445,7 @@ fn format_rows<'a>(
     Ok(Arc::new(out.finish()))
 }
 
-fn utc(micros: i64) -> Result<NaiveDateTime> {
+pub(crate) fn utc(micros: i64) -> Result<NaiveDateTime> {
     DateTime::from_timestamp_micros(micros)
         .map(|t| t.naive_utc())
         .ok_or_else(|| DataFusionError::Execution(format!("timestamp {micros} is out of range")))

@@ -60,7 +60,7 @@ what the statuses mean.
 |---|---|---|
 | Window functions | Same as Spark |  |
 | Generators in `select` | Same as Spark |  |
-| `F.transform`, `F.filter`, `F.aggregate` | Fails | Spark Connect: expression LambdaFunction is not supported |
+| `F.transform`, `F.filter`, `F.aggregate` | Same as Spark |  |
 | `F.when().otherwise()` | Same as Spark |  |
 | `cast`, `try_cast` | Same as Spark |  |
 | `getItem`, `getField`, `withField` | Fails | Spark Connect: expression UpdateFields is not supported |

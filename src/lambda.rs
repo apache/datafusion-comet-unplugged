@@ -343,11 +343,11 @@ impl HigherOrderUDFImpl for LambdaFunction {
 }
 
 /// Whether two types are the same without the names and nullability of nested fields.
-fn same_type(a: &DataType, b: &DataType) -> bool {
+pub(crate) fn same_type(a: &DataType, b: &DataType) -> bool {
     a.equals_datatype(b) || (a.is_string() && b.is_string()) || a.is_null() || b.is_null()
 }
 
-fn entry_fields(map: &DataType) -> Result<(FieldRef, FieldRef)> {
+pub(crate) fn entry_fields(map: &DataType) -> Result<(FieldRef, FieldRef)> {
     if let DataType::Map(entries, _) = map {
         if let DataType::Struct(fields) = entries.data_type() {
             return Ok((Arc::clone(&fields[0]), Arc::clone(&fields[1])));
@@ -356,7 +356,7 @@ fn entry_fields(map: &DataType) -> Result<(FieldRef, FieldRef)> {
     internal_err!("expected a map, got {map}")
 }
 
-fn map_type(key: &DataType, value: &DataType) -> DataType {
+pub(crate) fn map_type(key: &DataType, value: &DataType) -> DataType {
     let fields = Fields::from(vec![
         Field::new("key", key.clone(), false),
         Field::new("value", value.clone(), true),
@@ -393,18 +393,18 @@ impl Body<'_> {
 }
 
 /// The elements of all the rows of an array or map column, without any under NULL rows.
-struct Elements {
+pub(crate) struct Elements {
     /// The elements of arrays, or the entries of maps as structs.
-    values: ArrayRef,
+    pub values: ArrayRef,
     /// How many elements each row has.
-    lengths: Vec<usize>,
+    pub lengths: Vec<usize>,
     /// The row of each element.
     rows: UInt32Array,
     nulls: Option<NullBuffer>,
 }
 
 impl Elements {
-    fn new(array: &ArrayRef) -> Result<Self> {
+    pub fn new(array: &ArrayRef) -> Result<Self> {
         let (offsets, values): (&OffsetBuffer<i32>, ArrayRef) = match array.data_type() {
             DataType::List(_) => {
                 let list = array.as_list::<i32>();
@@ -456,7 +456,7 @@ impl Elements {
     }
 
     /// The index of the first element of each row.
-    fn starts(&self) -> Vec<usize> {
+    pub fn starts(&self) -> Vec<usize> {
         let mut next = 0;
         self.lengths
             .iter()
@@ -477,7 +477,7 @@ impl Elements {
     }
 }
 
-fn list(
+pub(crate) fn list(
     data_type: &DataType,
     lengths: &[usize],
     values: ArrayRef,
@@ -496,7 +496,7 @@ fn list(
     )?))
 }
 
-fn map(
+pub(crate) fn map(
     data_type: &DataType,
     lengths: &[usize],
     keys: ArrayRef,
@@ -637,7 +637,7 @@ fn zip_with(
 }
 
 /// Gives Spark's errors for a NULL key, and for a key that is twice in a map.
-fn check_keys(keys: &ArrayRef, lengths: &[usize]) -> Result<()> {
+pub(crate) fn check_keys(keys: &ArrayRef, lengths: &[usize]) -> Result<()> {
     if keys.logical_null_count() > 0 {
         return exec_err!("[NULL_MAP_KEY] Cannot use null as map key. SQLSTATE: 2200E");
     }

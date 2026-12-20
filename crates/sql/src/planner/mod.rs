@@ -45,8 +45,9 @@ use std::fmt::Debug;
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, FieldRef};
+use datafusion_common::config::ConfigOptions;
 use datafusion_common::{DFSchema, DFSchemaRef, Result, TableReference};
-use datafusion_expr::planner::ContextProvider;
+use datafusion_expr::planner::{ContextProvider, PlannerResult};
 use datafusion_expr::{Expr, LogicalPlan};
 
 use crate::ast::{self, ExtensionNode, Ident, ObjectName, Query, Statement, TableFactor};
@@ -166,6 +167,24 @@ pub trait PlannerExtension: Debug + Send + Sync {
         _planner: &dyn PlanningContext,
     ) -> Result<Option<Expr>> {
         Ok(None)
+    }
+
+    /// Whether [`Self::plan_function`] plans the calls of the function of this
+    /// name, in lower case.
+    fn has_function(&self, _name: &str) -> bool {
+        false
+    }
+
+    /// Plans a call of a scalar function as another expression, or gives back
+    /// its arguments for the function that is registered under its name.
+    fn plan_function(
+        &self,
+        _name: &str,
+        args: Vec<Expr>,
+        _schema: &DFSchema,
+        _options: &ConfigOptions,
+    ) -> Result<PlannerResult<Vec<Expr>>> {
+        Ok(PlannerResult::Original(args))
     }
 }
 

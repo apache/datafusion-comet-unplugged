@@ -29,3 +29,7 @@ style_out = "xml"
 [[rules]]
 filenames = [".gitignore"]
 style_out = "script"
+
+[[rules]]
+extensions = ["txt"]
+style_out = "script"
