@@ -35,6 +35,7 @@ mod options;
 pub mod pivot;
 pub mod planner;
 pub mod regex;
+pub mod sort_keys;
 pub mod sql;
 pub mod strings;
 pub mod time;
@@ -95,6 +96,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
     // Last, after the rule that coerces arguments.
     builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
     builder = builder.with_analyzer_rule(Arc::new(lazy::LazyEvaluation));
+    builder = builder.with_analyzer_rule(Arc::new(sort_keys::SortKeys));
     let mut state = builder.build();
     let extra = functions::spark_extra_functions();
     for f in extra
