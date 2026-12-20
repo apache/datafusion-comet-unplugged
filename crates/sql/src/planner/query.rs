@@ -14,7 +14,9 @@
 use std::sync::Arc;
 
 use arrow::datatypes::{DataType, Field, Schema};
-use datafusion_common::tree_node::{Transformed, TreeNode, TreeNodeRecursion};
+use datafusion_common::tree_node::{
+    Transformed, TransformedResult, TreeNode, TreeNodeRecursion,
+};
 use datafusion_common::{
     Column, DFSchema, Result, ScalarValue, TableReference, not_impl_err, plan_err,
 };
@@ -34,7 +36,7 @@ use super::utils::{
     check_columns_satisfy_exprs, column_expr, output_column, rebase_expr,
     resolve_columns, unalias,
 };
-use super::{PlannerContext, SparkSqlPlanner, normalize_name};
+use super::{Outputs, PlannerContext, SparkSqlPlanner, normalize_name};
 use crate::ast::{
     self, GroupBy, GroupByItem, GroupByModifier, GroupingSetsElement, Limit, Literal,
     NamedWindow, OrderByExpr, PipeOperator, Query, Select, SelectItem, SetExpr,
@@ -343,22 +345,26 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 &mut ctx,
             )?,
         };
+        ctx.outputs = Outputs::new(&select_exprs, Some(group_by.clone()));
         let having = select
             .having
             .as_ref()
             .map(|h| self.plan_expr(h, &base_schema, &mut ctx))
             .transpose()?;
+        ctx.outputs = Outputs::default();
         let qualify = select
             .qualify
             .as_ref()
             .map(|q| self.plan_expr(q, &base_schema, &mut ctx))
             .transpose()?;
+        ctx.outputs = Outputs::new(&select_exprs, None);
         let mut order_by = self.plan_select_order_by(
             organization.order_by,
             &select_exprs,
             &base_schema,
             &mut ctx,
         )?;
+        ctx.outputs = Outputs::default();
         let distribute_by =
             self.plan_distribute_by(organization, &base_schema, &mut ctx)?;
         // `CLUSTER BY x` is `DISTRIBUTE BY x SORT BY x`.
@@ -456,6 +462,7 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
         };
 
         // Projection, DISTINCT, DISTRIBUTE BY, ORDER BY
+        let projected = plan.clone();
         let mut builder = LogicalPlanBuilder::from(plan).project(select_exprs.clone())?;
         if select.distinct {
             builder = builder.distinct()?;
@@ -467,18 +474,17 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 .build()?,
             None => plan,
         };
-        let order_by = order_by
-            .into_iter()
-            .map(|s| {
-                let expr = select_exprs
-                    .iter()
-                    .find(|e| unalias(e) == &s.expr || *e == &s.expr)
-                    .map(output_column)
-                    .unwrap_or(s.expr.clone());
-                s.with_expr(expr)
-            })
-            .collect();
-        end_key_scope(sort(plan, order_by)?)
+        let simple = !select.distinct && organization.distribute_by.is_empty();
+        let sorts = order_by
+            .iter()
+            .map(|s| Ok(s.with_expr(of_output(s.expr.clone(), &select_exprs)?)))
+            .collect::<Result<Vec<_>>>()?;
+        let sorted = match sort(plan, sorts) {
+            // A column of the input and one of the output can have one name.
+            Err(_) if simple => sort_hidden(projected, select_exprs, order_by)?,
+            sorted => sorted?,
+        };
+        end_key_scope(sorted)
     }
 
     /// Plans the select list against `plan`, expanding wildcards.
@@ -745,11 +751,6 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
                 if let Some(position) = ordinal(&item.expr) {
                     let selected = select_item_at(select_exprs, position, "ORDER BY")?;
                     return Ok(sort_expr(selected.clone(), item));
-                }
-                if let ast::Expr::Identifier(ident) = &item.expr
-                    && let Some(aliased) = ctx.aliases.get(&ident.value.to_lowercase())
-                {
-                    return Ok(sort_expr(aliased.clone(), item));
                 }
                 let expr = self.plan_expr(&item.expr, schema, ctx)?;
                 Ok(sort_expr(expr, item))
@@ -1079,6 +1080,46 @@ fn set_operation(
         SetOperator::Intersect => LogicalPlanBuilder::intersect(left, right, false),
         SetOperator::Except => LogicalPlanBuilder::except(left, right, false),
     }
+}
+
+/// `expr` with references to the output columns for the select expressions in it.
+fn of_output(expr: Expr, select_exprs: &[Expr]) -> Result<Expr> {
+    expr.transform_down(|nested| {
+        if matches!(nested, Expr::Literal(..)) {
+            return Ok(Transformed::no(nested));
+        }
+        let selected = select_exprs
+            .iter()
+            .find(|e| unalias(e) == &nested || *e == &nested);
+        Ok(match selected {
+            Some(e) => Transformed::new(output_column(e), true, TreeNodeRecursion::Jump),
+            None => Transformed::no(nested),
+        })
+    })
+    .data()
+}
+
+/// Projects `input` to `select_exprs`, sorted by `order_by`, which can have any
+/// column of the input.
+fn sort_hidden(
+    input: LogicalPlan,
+    select_exprs: Vec<Expr>,
+    order_by: Vec<SortExpr>,
+) -> Result<LogicalPlan> {
+    let width = select_exprs.len();
+    let mut exprs = select_exprs;
+    let mut sorts = vec![];
+    for (i, s) in order_by.into_iter().enumerate() {
+        let name = format!("__sort_{i}");
+        sorts.push(s.with_expr(Expr::Column(Column::new_unqualified(&name))));
+        exprs.push(s.expr.alias(name));
+    }
+    let plan = LogicalPlanBuilder::from(input)
+        .project(exprs)?
+        .sort(sorts)?;
+    let columns = plan.schema().columns().into_iter().take(width);
+    let columns: Vec<Expr> = columns.map(Expr::Column).collect();
+    plan.project(columns)?.build()
 }
 
 pub(crate) fn sort(plan: LogicalPlan, sorts: Vec<SortExpr>) -> Result<LogicalPlan> {

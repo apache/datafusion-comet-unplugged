@@ -2,7 +2,8 @@
 // SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
 // SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
 
-//! Queries, and the answers of Spark to them, from `tests/generators.txt` and `tests/pivot.txt`.
+//! Queries, and the answers of Spark to them, from `tests/generators.txt`,
+//! `tests/pivot.txt` and `tests/sorting.txt`.
 
 use comet_unplugged::sql::plan_sql;
 use comet_unplugged::{spark_session_config, spark_session_state, standalone};
@@ -12,9 +13,11 @@ use datafusion::prelude::SessionContext;
 
 const GENERATORS: &str = include_str!("generators.txt");
 const PIVOT: &str = include_str!("pivot.txt");
+const SORTING: &str = include_str!("sorting.txt");
 
-/// The rows of `query`, sorted, or `ERROR`. If `names`, after the names of its columns.
-async fn rows(ctx: &SessionContext, query: &str, names: bool) -> String {
+/// The rows of `query`, sorted unless `ordered`, or `ERROR`. If `names`, after the names of its
+/// columns.
+async fn rows(ctx: &SessionContext, query: &str, names: bool, ordered: bool) -> String {
     let run = async {
         let plan = plan_sql(&ctx.state(), query).await?;
         let header = plan
@@ -41,7 +44,9 @@ async fn rows(ctx: &SessionContext, query: &str, names: bool) -> String {
                 rows.push(values?.join(", "));
             }
         }
-        rows.sort();
+        if !ordered {
+            rows.sort();
+        }
         let rows = rows.join("; ");
         Ok(if names {
             format!("{header}: {rows}")
@@ -54,7 +59,7 @@ async fn rows(ctx: &SessionContext, query: &str, names: bool) -> String {
 }
 
 /// A line without an answer is a `WITH` clause, which goes before each of the queries after it.
-async fn check(ctx: &SessionContext, file: &str, names: bool) {
+async fn check(ctx: &SessionContext, file: &str, names: bool, ordered: bool) {
     let mut wrong = vec![];
     let mut with = "";
     for line in file.lines() {
@@ -65,7 +70,7 @@ async fn check(ctx: &SessionContext, file: &str, names: bool) {
             with = line;
             continue;
         };
-        let ours = rows(ctx, &format!("{with} {query}"), names).await;
+        let ours = rows(ctx, &format!("{with} {query}"), names, ordered).await;
         if ours != answer {
             wrong.push(format!("{query} => {ours}, and not {answer}"));
         }
@@ -77,13 +82,15 @@ async fn check(ctx: &SessionContext, file: &str, names: bool) {
 async fn queries_return_what_spark_returns() {
     let state = spark_session_state(spark_session_config()).unwrap();
     let ctx = SessionContext::new_with_state(state);
-    check(&ctx, GENERATORS, false).await;
-    check(&ctx, PIVOT, true).await;
+    check(&ctx, GENERATORS, false, false).await;
+    check(&ctx, PIVOT, true, false).await;
+    check(&ctx, SORTING, true, true).await;
 }
 
 #[tokio::test]
 async fn executors_run_queries() {
     let ctx = standalone().await.unwrap();
-    check(&ctx, GENERATORS, false).await;
-    check(&ctx, PIVOT, true).await;
+    check(&ctx, GENERATORS, false, false).await;
+    check(&ctx, PIVOT, true, false).await;
+    check(&ctx, SORTING, true, true).await;
 }
