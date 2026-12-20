@@ -1,0 +1,575 @@
+// SPDX-License-Identifier: Apache-2.0
+// SPDX-FileCopyrightText: See the NOTICE file distributed with this work for additional information regarding copyright ownership
+// SPDX-FileContributor: Licensed to the Apache Software Foundation (ASF) under one or more contributor license agreements
+
+//! Spark's rules for finding a common type of several arguments, from its `TypeCoercion`
+//! and `AnsiTypeCoercion`, on the Arrow types that Spark's types map to. Also the checks
+//! and type names that the errors for those arguments use.
+//!
+//! These are for functions that need one type for several arguments, such as
+//! `array_position`. They are not Spark's implicit casts to a function's declared input
+//! types, which the functions do through their [`datafusion_expr::Signature`].
+
+use std::ops::Range;
+use std::sync::Arc;
+
+use arrow::datatypes::{DataType, Field, Fields, IntervalUnit};
+use datafusion_common::{Result, internal_err, plan_err};
+
+/// Spark's `findTightestCommonType`. `ansi_mode` picks between `AnsiTypeCoercion` and
+/// `TypeCoercion`, which differ only in that ANSI widens an integer and a FLOAT to DOUBLE.
+/// Arrays, maps and structs are widened element by element with this function.
+pub(crate) fn tightest_common_type(
+    left: &DataType,
+    right: &DataType,
+    ansi_mode: bool,
+) -> Option<DataType> {
+    use DataType::*;
+    // Spark has no dictionary types. A dictionary-encoded argument, such as a
+    // Parquet string column, has the type of its values.
+    if let Dictionary(_, value) = left {
+        return tightest_common_type(value, right, ansi_mode);
+    }
+    if let Dictionary(_, value) = right {
+        return tightest_common_type(left, value, ansi_mode);
+    }
+    // Nested types are widened field by field below, which also unwraps nested dictionaries.
+    if left == right && !left.is_nested() {
+        return Some(left.clone());
+    }
+    if let (Some(l), Some(r)) = (numeric_precedence(left), numeric_precedence(right)) {
+        let wider = if l >= r { left } else { right };
+        // With ANSI mode on, an integer and a FLOAT widen to DOUBLE, which holds every INT
+        // exactly.
+        return Some(if ansi_mode && *wider == Float32 {
+            Float64
+        } else {
+            wider.clone()
+        });
+    }
+    match (left, right) {
+        (Null, other) | (other, Null) => Some(other.clone()),
+        // Spark has one string type and one binary type.
+        (l, r) if l.is_string() && r.is_string() => Some(wider_physical_type(l, r)),
+        (l, r) if is_binary(l) && is_binary(r) => Some(wider_physical_type(l, r)),
+        // The decimal must hold every value of the integral type.
+        (int, Decimal128(p, s)) | (Decimal128(p, s), int) => {
+            let digits = integral_digits(int)?;
+            (*p as i16 - *s as i16 >= digits).then_some(Decimal128(*p, *s))
+        }
+        (Date32, ts @ Timestamp(_, _)) | (ts @ Timestamp(_, _), Date32) => {
+            Some(ts.clone())
+        }
+        // TIMESTAMP_NTZ and TIMESTAMP widen to TIMESTAMP.
+        (Timestamp(lu, ltz), Timestamp(ru, rtz)) => Some(Timestamp(
+            // Arrow orders the units from Second to Nanosecond.
+            (*lu).max(*ru),
+            ltz.clone().or_else(|| rtz.clone()),
+        )),
+        _ => complex_type(left, right, &|l, r| tightest_common_type(l, r, ansi_mode)),
+    }
+}
+
+/// Spark's `findWiderTypeWithoutStringPromotionForTwo`: the tightest common type, then a
+/// decimal wide enough for both, then the same for the elements of arrays and the fields of
+/// structs. Strings are never promoted. `ansi_mode` picks between `AnsiTypeCoercion` and
+/// `TypeCoercion`, which differ only in that ANSI widens an integer and a FLOAT to DOUBLE.
+pub(crate) fn wider_type(
+    left: &DataType,
+    right: &DataType,
+    ansi_mode: bool,
+) -> Option<DataType> {
+    tightest_common_type(left, right, ansi_mode)
+        .or_else(|| wider_decimal_type(left, right))
+        .or_else(|| complex_type(left, right, &|l, r| wider_type(l, r, ansi_mode)))
+}
+
+/// Spark's `findWiderTypeWithoutStringPromotion`: the [`wider_type`] of all `types`, or `None`
+/// if there is none.
+pub(crate) fn find_wider_type_without_string_promotion(
+    types: &[DataType],
+    ansi_mode: bool,
+) -> Option<DataType> {
+    types.iter().try_fold(DataType::Null, |common, t| {
+        wider_type(&common, t, ansi_mode)
+    })
+}
+
+/// Spark's `findWiderTypeForTwo`: the tightest common type, then a decimal wide enough for
+/// both, then promotion of a string to the other type, then the same for the elements of
+/// arrays, the keys and values of maps and the fields of structs. `ansi_mode` picks between
+/// `AnsiTypeCoercion` and `TypeCoercion`, which promote a string differently.
+fn wider_type_with_string_promotion(
+    left: &DataType,
+    right: &DataType,
+    ansi_mode: bool,
+) -> Option<DataType> {
+    tightest_common_type(left, right, ansi_mode)
+        .or_else(|| wider_decimal_type(left, right))
+        .or_else(|| {
+            if ansi_mode {
+                ansi_string_promotion(left, right)
+            } else {
+                string_promotion(left, right)
+            }
+        })
+        .or_else(|| {
+            complex_type(left, right, &|l, r| {
+                wider_type_with_string_promotion(l, r, ansi_mode)
+            })
+        })
+}
+
+/// Spark's `findWiderCommonType`: the common type of all `types`, with strings promoted, or
+/// `None` if there is none.
+pub(crate) fn find_wider_common_type(
+    types: &[DataType],
+    ansi_mode: bool,
+) -> Option<DataType> {
+    let widen = |common: DataType, t: &DataType| {
+        wider_type_with_string_promotion(&common, t, ansi_mode)
+    };
+    if ansi_mode {
+        return types.iter().try_fold(DataType::Null, widen);
+    }
+    // `TypeCoercion` does not widen associatively when a string is involved, so it widens the
+    // distinct types that contain a string first. `(TIMESTAMP, INT, STRING)` is then STRING,
+    // rather than depending on the order of the arguments.
+    let mut ordered: Vec<&DataType> = Vec::with_capacity(types.len());
+    for t in types.iter().filter(|t| has_string_type(t)) {
+        if !ordered.contains(&t) {
+            ordered.push(t);
+        }
+    }
+    ordered.extend(types.iter().filter(|t| !has_string_type(t)));
+    ordered.into_iter().try_fold(DataType::Null, widen)
+}
+
+/// How Spark lists the argument types in a `DATA_DIFF_TYPES` error.
+#[derive(Debug, Clone, Copy)]
+pub(crate) enum DiffTypesList {
+    /// `["INT", "ARRAY<INT>"]`, as `If` writes it.
+    Bracketed,
+    /// `("INT" or "ARRAY<INT>")`, as `TypeUtils.checkForSameTypeInputExpr` writes it, which
+    /// is what `CreateArray` uses.
+    Alternatives,
+}
+
+/// The argument types for a function whose result type merges the types of the arguments in
+/// `merged`, like a Spark `ComplexTypeMergingExpression`: each of them becomes their
+/// [`find_wider_common_type`], and the other arguments keep their type. Without a common
+/// type, it is Spark's `DATA_DIFF_TYPES` error for the function `name`.
+pub(crate) fn merge_arg_types(
+    name: &str,
+    arg_types: &[DataType],
+    merged: Range<usize>,
+    ansi_mode: bool,
+    list: DiffTypesList,
+) -> Result<Vec<DataType>> {
+    let Some(types) = arg_types.get(merged.clone()) else {
+        return internal_err!(
+            "`{name}` merges the arguments {merged:?}, but it has {} arguments",
+            arg_types.len()
+        );
+    };
+    let Some(common) = find_wider_common_type(types, ansi_mode) else {
+        let types = types
+            .iter()
+            .map(|t| format!("\"{}\"", spark_sql_type(t)))
+            .collect::<Vec<_>>();
+        let types = match list {
+            DiffTypesList::Bracketed => format!("[{}]", types.join(", ")),
+            DiffTypesList::Alternatives => format!("({})", types.join(" or ")),
+        };
+        return plan_err!(
+            "[DATATYPE_MISMATCH.DATA_DIFF_TYPES] Input to `{name}` should all be the same \
+             type, but it's {types}. SQLSTATE: 42K09"
+        );
+    };
+    let mut arg_types = arg_types.to_vec();
+    arg_types[merged].fill(common);
+    Ok(arg_types)
+}
+
+/// Spark's `hasStringType`: whether the type is a string or an array of them.
+fn has_string_type(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::List(f) | DataType::LargeList(f) | DataType::FixedSizeList(f, _) => {
+            has_string_type(f.data_type())
+        }
+        other => value_type(other).is_string(),
+    }
+}
+
+/// Spark has no dictionary-encoded types, so one is its value type.
+fn value_type(data_type: &DataType) -> &DataType {
+    match data_type {
+        DataType::Dictionary(_, value) => value_type(value),
+        other => other,
+    }
+}
+
+/// Whether the type is one of Spark's `AtomicType`s, which is every type but `NULL`, an
+/// array, map or struct, and a `CalendarIntervalType`.
+fn is_atomic(data_type: &DataType) -> bool {
+    use DataType::*;
+    matches!(
+        data_type,
+        Boolean
+            | Int8
+            | Int16
+            | Int32
+            | Int64
+            | Float32
+            | Float64
+            | Decimal128(_, _)
+            | Utf8
+            | LargeUtf8
+            | Utf8View
+            | Binary
+            | LargeBinary
+            | BinaryView
+            | Date32
+            | Timestamp(_, _)
+            | Time64(_)
+            | Interval(IntervalUnit::YearMonth)
+            | Duration(_)
+    )
+}
+
+/// Spark's `TypeCoercion.stringPromotion`: a string and any other atomic type but `BOOLEAN`
+/// and `BINARY` promote to the string.
+fn string_promotion(left: &DataType, right: &DataType) -> Option<DataType> {
+    let (left, right) = (value_type(left), value_type(right));
+    match (left, right) {
+        (string, other) | (other, string)
+            if string.is_string()
+                && is_atomic(other)
+                && !is_binary(other)
+                && *other != DataType::Boolean =>
+        {
+            Some(string.clone())
+        }
+        _ => None,
+    }
+}
+
+/// Spark's `AnsiStringPromotionTypeCoercion.findWiderTypeForString`: a string promotes to
+/// BIGINT with an integer, to DOUBLE with a floating-point number or a decimal, and to the
+/// type of any other atomic type, except an interval, which has none.
+fn ansi_string_promotion(left: &DataType, right: &DataType) -> Option<DataType> {
+    use DataType::*;
+    let (left, right) = (value_type(left), value_type(right));
+    let other = match (left.is_string(), right.is_string()) {
+        (true, false) => right,
+        (false, true) => left,
+        _ => return None,
+    };
+    match other {
+        Int8 | Int16 | Int32 | Int64 => Some(Int64),
+        Float32 | Float64 | Decimal128(_, _) => Some(Float64),
+        Interval(_) | Duration(_) => None,
+        other if is_atomic(other) => Some(other.clone()),
+        _ => None,
+    }
+}
+
+/// Spark's `findWiderTypeForDecimal`, with `DecimalType.boundedPreferIntegralDigits`, which
+/// gives up fractional digits rather than integral ones when the precision exceeds 38.
+fn wider_decimal_type(left: &DataType, right: &DataType) -> Option<DataType> {
+    use DataType::*;
+    let (left, right) = (value_type(left), value_type(right));
+    let (p1, s1, p2, s2) = match (left, right) {
+        (Decimal128(p1, s1), Decimal128(p2, s2)) => {
+            (*p1 as i16, *s1 as i16, *p2 as i16, *s2 as i16)
+        }
+        (int, Decimal128(p, s)) | (Decimal128(p, s), int)
+            if integral_digits(int).is_some() =>
+        {
+            (integral_digits(int)?, 0, *p as i16, *s as i16)
+        }
+        (Float32 | Float64, Decimal128(_, _)) | (Decimal128(_, _), Float32 | Float64) => {
+            return Some(Float64);
+        }
+        _ => return None,
+    };
+    let scale = s1.max(s2);
+    let range = (p1 - s1).max(p2 - s2);
+    let precision = scale + range;
+    const MAX_PRECISION: i16 = 38;
+    if precision <= MAX_PRECISION {
+        Some(Decimal128(precision as u8, scale as i8))
+    } else {
+        let scale = (scale - (precision - MAX_PRECISION)).max(0);
+        Some(Decimal128(MAX_PRECISION as u8, scale as i8))
+    }
+}
+
+/// Spark's `findTypeForComplex`: widens the elements of arrays, the keys and values of maps,
+/// and the fields of structs with `find_type`. A nested field is nullable if it is on either
+/// side or if a cast to it can return NULL. Struct fields must have the same names in the same order. Spark compares them
+/// ignoring case, but DataFusion cannot cast between structs whose field names differ only
+/// in case, so this requires an exact match.
+fn complex_type(
+    left: &DataType,
+    right: &DataType,
+    find_type: &dyn Fn(&DataType, &DataType) -> Option<DataType>,
+) -> Option<DataType> {
+    use DataType::*;
+    match (left, right) {
+        (
+            List(lf) | LargeList(lf) | FixedSizeList(lf, _),
+            List(rf) | LargeList(rf) | FixedSizeList(rf, _),
+        ) => {
+            let item = find_type(lf.data_type(), rf.data_type())?;
+            let nullable = nullable_after_cast(lf, rf, &item);
+            let field = Arc::new(Field::new(lf.name(), item, nullable));
+            Some(match (left, right) {
+                (FixedSizeList(_, ln), FixedSizeList(_, rn)) if ln == rn => {
+                    FixedSizeList(field, *ln)
+                }
+                (LargeList(_), _) | (_, LargeList(_)) => LargeList(field),
+                _ => List(field),
+            })
+        }
+        (Struct(lf), Struct(rf)) if lf.len() == rf.len() => {
+            let fields = lf
+                .iter()
+                .zip(rf.iter())
+                .map(|(a, b)| {
+                    if a.name() != b.name() {
+                        return None;
+                    }
+                    let data_type = find_type(a.data_type(), b.data_type())?;
+                    let nullable = nullable_after_cast(a, b, &data_type);
+                    Some(Field::new(a.name(), data_type, nullable))
+                })
+                .collect::<Option<Vec<_>>>()?;
+            Some(Struct(Fields::from(fields)))
+        }
+        // The entries are a struct of the key and the value. Spark's `MapType` has no field
+        // names, so the key and the value are matched by position.
+        (Map(lf, sorted), Map(rf, _)) => {
+            let (Struct(lkv), Struct(rkv)) = (lf.data_type(), rf.data_type()) else {
+                return None;
+            };
+            let ([lk, lv], [rk, rv]) = (&lkv[..], &rkv[..]) else {
+                return None;
+            };
+            // Spark rejects a key type that the cast can make NULL (`Cast.forceNullable`).
+            let key = find_type(lk.data_type(), rk.data_type()).filter(|key| {
+                !force_nullable(lk.data_type(), key)
+                    && !force_nullable(rk.data_type(), key)
+            })?;
+            let value = find_type(lv.data_type(), rv.data_type())?;
+            let value_nullable = nullable_after_cast(lv, rv, &value);
+            let entries = Struct(Fields::from(vec![
+                Field::new(lk.name(), key, false),
+                Field::new(lv.name(), value, value_nullable),
+            ]));
+            Some(Map(
+                Arc::new(Field::new(lf.name(), entries, false)),
+                *sorted,
+            ))
+        }
+        _ => None,
+    }
+}
+
+/// Whether the field that both fields widen to is nullable, as in Spark's `findTypeForComplex`:
+/// if either field is, or if the cast of either one to `widened` can return NULL.
+fn nullable_after_cast(left: &Field, right: &Field, widened: &DataType) -> bool {
+    left.is_nullable()
+        || right.is_nullable()
+        || force_nullable(left.data_type(), widened)
+        || force_nullable(right.data_type(), widened)
+}
+
+/// Spark's `Cast.forceNullable`, for the casts that these rules produce. Of those, Spark
+/// marks only DATE to TIMESTAMP_NTZ, and a string to anything but a string or binary, which
+/// is how ANSI promotes a string, as ones that can return NULL.
+fn force_nullable(from: &DataType, to: &DataType) -> bool {
+    match from {
+        DataType::Dictionary(_, value) => force_nullable(value, to),
+        _ if from.is_string() => !to.is_string() && !is_binary(to),
+        _ => matches!((from, to), (DataType::Date32, DataType::Timestamp(_, None))),
+    }
+}
+
+/// Spark's `OrderUtils.isOrderable`. Spark cannot order maps or `CalendarIntervalType`, which
+/// is `Interval(MonthDayNano)` in Arrow, at any depth.
+pub(crate) fn is_orderable(data_type: &DataType) -> bool {
+    match data_type {
+        DataType::Map(_, _)
+        | DataType::Union(_, _)
+        | DataType::Interval(IntervalUnit::MonthDayNano) => false,
+        DataType::List(field)
+        | DataType::LargeList(field)
+        | DataType::ListView(field)
+        | DataType::LargeListView(field)
+        | DataType::FixedSizeList(field, _) => is_orderable(field.data_type()),
+        DataType::Struct(fields) => fields.iter().all(|f| is_orderable(f.data_type())),
+        DataType::Dictionary(_, value) => is_orderable(value),
+        _ => true,
+    }
+}
+
+/// Whether the structs in two types, at any depth, have the same field types. With ANSI mode
+/// off, Spark's implicit cast cannot change the field types of a struct, so a function that
+/// casts its arguments to their tightest common type rejects such structs, as
+/// `array_position` does. With ANSI mode on, Spark widens the field types.
+pub(crate) fn struct_field_types_match(left: &DataType, right: &DataType) -> bool {
+    use DataType::*;
+    match (left, right) {
+        (Dictionary(_, l), r) | (r, Dictionary(_, l)) => struct_field_types_match(l, r),
+        (
+            List(l) | LargeList(l) | FixedSizeList(l, _),
+            List(r) | LargeList(r) | FixedSizeList(r, _),
+        ) => struct_field_types_match(l.data_type(), r.data_type()),
+        // The entries are a struct of the key and the value, which are checked on their own.
+        (Map(l, _), Map(r, _)) => match (l.data_type(), r.data_type()) {
+            (Struct(l), Struct(r)) => l
+                .iter()
+                .zip(r.iter())
+                .all(|(a, b)| struct_field_types_match(a.data_type(), b.data_type())),
+            _ => true,
+        },
+        (Struct(_), Struct(_)) => same_type(left, right),
+        _ => true,
+    }
+}
+
+/// Whether two types are equal when the nullability of nested fields is ignored, like
+/// Spark's `DataTypeUtils.sameType`.
+fn same_type(left: &DataType, right: &DataType) -> bool {
+    use DataType::*;
+    match (left, right) {
+        (Dictionary(_, l), r) | (r, Dictionary(_, l)) => same_type(l, r),
+        (List(l), List(r)) | (LargeList(l), LargeList(r)) | (Map(l, _), Map(r, _)) => {
+            same_type(l.data_type(), r.data_type())
+        }
+        (FixedSizeList(l, ln), FixedSizeList(r, rn)) => {
+            ln == rn && same_type(l.data_type(), r.data_type())
+        }
+        (Struct(l), Struct(r)) => {
+            l.len() == r.len()
+                && l.iter().zip(r.iter()).all(|(a, b)| {
+                    a.name() == b.name() && same_type(a.data_type(), b.data_type())
+                })
+        }
+        _ => left == right,
+    }
+}
+
+/// The name Spark's `toSQLType` gives the Spark type that an Arrow type maps to, for error
+/// messages. Arrow types without a Spark counterpart use their Arrow name.
+pub(crate) fn spark_sql_type(data_type: &DataType) -> String {
+    use DataType::*;
+    match data_type {
+        Null => "VOID".to_string(),
+        Boolean => "BOOLEAN".to_string(),
+        Int8 => "TINYINT".to_string(),
+        Int16 => "SMALLINT".to_string(),
+        Int32 => "INT".to_string(),
+        Int64 => "BIGINT".to_string(),
+        Float32 => "FLOAT".to_string(),
+        Float64 => "DOUBLE".to_string(),
+        Decimal128(p, s) => format!("DECIMAL({p},{s})"),
+        Utf8 | LargeUtf8 | Utf8View => "STRING".to_string(),
+        Binary | LargeBinary | BinaryView => "BINARY".to_string(),
+        Date32 => "DATE".to_string(),
+        Timestamp(_, Some(_)) => "TIMESTAMP".to_string(),
+        Timestamp(_, None) => "TIMESTAMP_NTZ".to_string(),
+        Interval(IntervalUnit::MonthDayNano) => "INTERVAL".to_string(),
+        Interval(IntervalUnit::YearMonth) => "INTERVAL YEAR TO MONTH".to_string(),
+        Duration(_) => "INTERVAL DAY TO SECOND".to_string(),
+        // Arrow has no TIME precision. Spark's `make_time` returns TIME(6).
+        Time64(_) => "TIME(6)".to_string(),
+        List(field) | LargeList(field) | FixedSizeList(field, _) => {
+            format!("ARRAY<{}>", spark_sql_type(field.data_type()))
+        }
+        Struct(fields) => format!(
+            "STRUCT<{}>",
+            fields
+                .iter()
+                .map(|f| format!(
+                    "{}: {}{}",
+                    quote_if_needed(f.name()),
+                    spark_sql_type(f.data_type()),
+                    if f.is_nullable() { "" } else { " NOT NULL" }
+                ))
+                .collect::<Vec<_>>()
+                .join(", ")
+        ),
+        Map(entries, _) => match entries.data_type() {
+            Struct(kv) if let [k, v] = &kv[..] => format!(
+                "MAP<{}, {}>",
+                spark_sql_type(k.data_type()),
+                spark_sql_type(v.data_type())
+            ),
+            other => format!("MAP<{other}>"),
+        },
+        Dictionary(_, value) => spark_sql_type(value),
+        other => other.to_string(),
+    }
+}
+
+/// Spark's `QuotingUtils.quoteIfNeeded`, which `StructField.sql` uses for field names.
+fn quote_if_needed(name: &str) -> String {
+    let mut chars = name.chars();
+    let plain = chars
+        .next()
+        .is_some_and(|c| c.is_ascii_alphabetic() || c == '_')
+        && chars.all(|c| c.is_ascii_alphanumeric() || c == '_');
+    if plain {
+        name.to_string()
+    } else {
+        format!("`{}`", name.replace('`', "``"))
+    }
+}
+
+/// Unlike [`DataType::is_binary`], this leaves out `FixedSizeBinary`, which
+/// [`wider_physical_type`] cannot widen.
+fn is_binary(data_type: &DataType) -> bool {
+    matches!(
+        data_type,
+        DataType::Binary | DataType::LargeBinary | DataType::BinaryView
+    )
+}
+
+/// Of two physical layouts of the same Spark string or binary type, the one that can hold the
+/// values of both.
+fn wider_physical_type(left: &DataType, right: &DataType) -> DataType {
+    use DataType::*;
+    match (left, right) {
+        (LargeUtf8, _) | (_, LargeUtf8) => LargeUtf8,
+        (LargeBinary, _) | (_, LargeBinary) => LargeBinary,
+        (Utf8View, _) | (_, Utf8View) => Utf8View,
+        (BinaryView, _) | (_, BinaryView) => BinaryView,
+        _ => left.clone(),
+    }
+}
+
+/// The precision of Spark's `DecimalType.forType` for an integral type.
+fn integral_digits(data_type: &DataType) -> Option<i16> {
+    match data_type {
+        DataType::Int8 => Some(3),
+        DataType::Int16 => Some(5),
+        DataType::Int32 => Some(10),
+        DataType::Int64 => Some(20),
+        _ => None,
+    }
+}
+
+/// Spark's `numericPrecedence`, which leaves out decimals.
+fn numeric_precedence(data_type: &DataType) -> Option<u8> {
+    match data_type {
+        DataType::Int8 => Some(0),
+        DataType::Int16 => Some(1),
+        DataType::Int32 => Some(2),
+        DataType::Int64 => Some(3),
+        DataType::Float32 => Some(4),
+        DataType::Float64 => Some(5),
+        _ => None,
+    }
+}
