@@ -53,7 +53,7 @@
    10
   ],
   "expressions/aggregate/collect_list.sql": [
-   35,
+   36,
    37
   ],
   "expressions/aggregate/collect_set.sql": [
@@ -453,7 +453,7 @@
    6
   ],
   "expressions/array/explode.sql": [
-   41,
+   43,
    43
   ],
   "expressions/array/flatten.sql": [
@@ -901,7 +901,7 @@
    2
   ],
   "expressions/datetime/divide_dt_interval.sql": [
-   0,
+   7,
    7
   ],
   "expressions/datetime/extract_time.sql": [
@@ -1017,7 +1017,7 @@
    4
   ],
   "expressions/datetime/make_ym_interval.sql": [
-   1,
+   4,
    4
   ],
   "expressions/datetime/minute.sql": [
@@ -1037,11 +1037,11 @@
    3
   ],
   "expressions/datetime/multiply_dt_interval.sql": [
-   0,
+   6,
    6
   ],
   "expressions/datetime/multiply_ym_interval.sql": [
-   1,
+   6,
    6
   ],
   "expressions/datetime/next_day.sql": [
@@ -1157,11 +1157,11 @@
    10
   ],
   "expressions/datetime/timestampadd.sql": [
-   0,
+   7,
    10
   ],
   "expressions/datetime/timestampdiff.sql": [
-   0,
+   4,
    7
   ],
   "expressions/datetime/to_date_time_parser_policy.sql": [
@@ -1577,11 +1577,11 @@
    4
   ],
   "expressions/math/abs.sql": [
-   2,
+   9,
    9
   ],
   "expressions/math/abs_ansi.sql": [
-   8,
+   11,
    11
   ],
   "expressions/math/abs_null_literal.sql": [
@@ -1785,15 +1785,15 @@
    1
   ],
   "expressions/math/routing_intervals_disabled.sql": [
-   1,
+   2,
    3
   ],
   "expressions/math/routing_intervals_enabled.sql": [
-   1,
+   2,
    3
   ],
   "expressions/math/routing_intervals_opt_in.sql": [
-   1,
+   2,
    3
   ],
   "expressions/math/sec.sql": [
@@ -1801,7 +1801,7 @@
    1
   ],
   "expressions/math/signum.sql": [
-   2,
+   3,
    5
   ],
   "expressions/math/sin.sql": [
@@ -2457,7 +2457,7 @@
    6
   ],
   "operators/round_robin_null_and_intervals.sql": [
-   1,
+   3,
    3
   ],
   "operators/sort_coalesce_input.sql": [
@@ -2678,7 +2678,7 @@
   "types/Data types/`DECIMAL`": "same",
   "types/Data types/`FLOAT`, `DOUBLE`": "same",
   "types/Data types/`INTERVAL DAY TO SECOND`": "same",
-  "types/Data types/`INTERVAL YEAR TO MONTH`": "wrong",
+  "types/Data types/`INTERVAL YEAR TO MONTH`": "same",
   "types/Data types/`MAP`": "same",
   "types/Data types/`NULL`": "same",
   "types/Data types/`STRING`": "same",
@@ -2719,7 +2719,7 @@
   ">>": "same",
   ">>>": "same",
   "^": "same",
-  "abs": "partly",
+  "abs": "same",
   "acos": "same",
   "acosh": "same",
   "add_months": "same",
@@ -2965,7 +2965,7 @@
   "make_timestamp_ltz": "partly",
   "make_timestamp_ntz": "partly",
   "make_valid_utf8": "same",
-  "make_ym_interval": "wrong",
+  "make_ym_interval": "same",
   "map": "same",
   "map_concat": "same",
   "map_contains_key": "same",
@@ -3079,8 +3079,8 @@
   "shiftright": "same",
   "shiftrightunsigned": "same",
   "shuffle": "same",
-  "sign": "partly",
-  "signum": "partly",
+  "sign": "same",
+  "signum": "same",
   "sin": "same",
   "sinh": "same",
   "size": "same",

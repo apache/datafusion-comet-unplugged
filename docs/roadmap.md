@@ -10,7 +10,7 @@ Comet Unplugged is a research project, so this is an order of work, not a set of
 follows from [what works today](compatibility/README.md): what comes first is what gives wrong answers
 without an error, then what holds back the most queries.
 
-The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 4,044 of 5,397 passed.
+The counts are queries of Comet's SQL file tests, measured on 2026-12-19, when 4,095 of 5,397 passed.
 Each failing query is counted once, under the first problem it hits or the one that broke the setup of
 its file. Fixing that can uncover another problem, so the counts say where to look first, not how many
 queries a fix will gain.
@@ -24,8 +24,9 @@ released library needs. Those that are in a pull request there are in
 
 - **`FROM a, b JOIN c`** joins `b` and `c` first, where Spark joins from left to right
   ([datafusion-spark#520]).
-- **Adding a day to a `TIMESTAMP`** adds 24 hours, where Spark keeps the local time when the clocks change.
-- **Other answers that differ** in 385 queries of Comet's tests, with no large group left. Among them are
+- **The fields of an interval's type** are not kept, so `INTERVAL 1 DAY` has the type `interval day to
+  second` and is written as `INTERVAL '1 00:00:00' DAY TO SECOND`.
+- **Other answers that differ** in 389 queries of Comet's tests, with no large group left. Among them are
   `NULL`s in `arrays_overlap` and `arrays_zip`, `parse_url` of something that is not a URL, and `max` and
   `min` of 0.0 and -0.0, where Spark keeps the first.
 - The rest of the functions with a [different result](compatibility/functions.md).
@@ -35,9 +36,9 @@ released library needs. Those that are in a pull request there are in
 | Problem | Queries |
 |---|---|
 | `COLLATE` | 167 |
-| Missing functions: `from_csv`, `to_csv`, `window`, the sketches and others | 166 |
+| Missing functions: `from_csv`, `to_csv`, `window`, the sketches and others | 151 |
 | The `TIME` type | 137 |
-| Arguments that are not coerced, such as intervals in `abs`, and a few casts | 64 |
+| Arguments that are not coerced, and a few casts | 50 |
 | Arguments that Spark does not evaluate, such as a cast that fails after a `NULL` | 39 |
 | `PIVOT` | 36 |
 

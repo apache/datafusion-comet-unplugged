@@ -22,6 +22,7 @@ use datafusion::logical_expr::{cast, lit, Expr, ExprSchemable, GetFieldAccess};
 use datafusion::sql::sqlparser::ast::BinaryOperator;
 
 use crate::functions::{array_item, checked_arithmetic, Arithmetic};
+use crate::interval;
 
 #[derive(Debug, Default)]
 pub struct SparkOperatorPlanner;
@@ -35,6 +36,9 @@ impl ExprPlanner for SparkOperatorPlanner {
         schema: &DFSchema,
     ) -> Result<PlannerResult<RawBinaryExpr>> {
         use BinaryOperator::{Divide, Minus, Modulo, Multiply, Plus};
+        if let Some(planned) = interval::plan(&expr.op, &expr.left, &expr.right, schema)? {
+            return Ok(PlannerResult::Planned(planned));
+        }
         if matches!(expr.op, Plus | Minus | Multiply | Divide | Modulo) {
             let types = (expr.left.get_type(schema)?, expr.right.get_type(schema)?);
             if types.0.is_string() && types.1.is_numeric() {

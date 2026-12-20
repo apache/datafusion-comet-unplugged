@@ -23,6 +23,7 @@ pub mod datetime;
 pub mod expand;
 pub mod functions;
 pub mod generate;
+pub mod interval;
 pub mod lambda;
 pub mod logging;
 pub mod optimizer;
@@ -99,6 +100,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(try_arithmetic::functions())
         .chain(time::time_functions())
         .chain(cast::cast_functions())
+        .chain(interval::interval_functions())
     {
         state.register_udf(f)?;
     }

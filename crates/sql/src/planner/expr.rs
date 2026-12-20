@@ -1161,6 +1161,26 @@ impl<S: ContextProvider> SparkSqlPlanner<'_, S> {
             return self.plan_higher_order_function(func, &function.args, schema, ctx);
         }
 
+        // The unit of `timestampadd(DAY, 1, t)` looks like a column.
+        let mut with_unit = None;
+        if matches!(
+            name.as_str(),
+            "timestampadd"
+                | "timestampdiff"
+                | "date_add"
+                | "dateadd"
+                | "date_diff"
+                | "datediff"
+        ) && let [FunctionArg::Unnamed(ast::Expr::Identifier(unit)), _, _] =
+            function.args.as_slice()
+        {
+            let unit = Literal::String(unit.value.clone());
+            let mut function = function.clone();
+            function.args[0] = FunctionArg::Unnamed(ast::Expr::Literal(unit));
+            with_unit = Some(function);
+        }
+        let function = with_unit.as_ref().unwrap_or(function);
+
         let mut planned = None;
         if self.extensions.iter().any(|e| e.has_function(&name))
             && !function.distinct

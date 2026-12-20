@@ -51,13 +51,13 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Collection](#collection) | 4 | 1 | 1 |  |  |  | 6 |
 | [Conditional](#conditional) | 11 |  |  |  |  |  | 11 |
 | [Conversion](#conversion) | 13 |  |  |  | 1 |  | 14 |
-| [Date and time](#date-and-time) | 47 | 14 | 3 | 1 | 7 | 3 | 75 |
+| [Date and time](#date-and-time) | 48 | 14 | 3 |  | 7 | 3 | 75 |
 | [Generator](#generator) | 7 |  |  |  |  | 2 | 9 |
 | [Hash](#hash) | 7 |  |  |  |  |  | 7 |
 | [JSON](#json) | 2 | 1 |  | 1 |  | 3 | 7 |
 | [Lambda](#lambda) | 11 | 1 |  |  |  |  | 12 |
 | [Map](#map) | 9 |  |  |  |  |  | 9 |
-| [Math](#math) | 53 | 13 | 1 |  |  | 1 | 68 |
+| [Math](#math) | 56 | 10 | 1 |  |  | 1 | 68 |
 | [Other](#other) | 11 |  |  |  | 8 | 28 | 47 |
 | [Predicate](#predicate) | 19 | 2 |  |  |  |  | 21 |
 | [String](#string) | 54 | 13 |  |  | 1 | 5 | 73 |
@@ -67,7 +67,7 @@ common, `mode` returns the least, where Spark returns any of them.
 | [Variant](#variant) |  |  |  |  | 3 | 7 | 10 |
 | [Window](#window) | 6 |  |  |  | 3 |  | 9 |
 | [XML](#xml) |  |  |  |  |  | 12 | 12 |
-| **All** | 351 | 57 | 6 | 2 | 33 | 66 | 515 |
+| **All** | 355 | 54 | 6 | 1 | 33 | 66 | 515 |
 
 ## Aggregate
 
@@ -77,7 +77,7 @@ Missing: `approx_top_k`, `count_min_sketch`
 
 | Function | Status | Details |
 |---|---|---|
-| `approx_percentile` | Partly | 2 of 4 examples. Different result: `0 years 1 mons`, Spark gives `INTERVAL '1' MONTH` |
+| `approx_percentile` | Partly | 2 of 4 examples. Different result: `INTERVAL '0-1' YEAR TO MONTH`, Spark gives `INTERVAL '1' MONTH` |
 | `approx_top_k_accumulate` | Fails | no function `approx_top_k_estimate` |
 | `approx_top_k_combine` | Fails | no function `approx_top_k_accumulate` |
 | `hll_sketch_agg` | Fails | no function `hll_sketch_estimate` |
@@ -87,9 +87,9 @@ Missing: `approx_top_k`, `count_min_sketch`
 | `kll_sketch_agg_float` | Fails | no function `kll_sketch_to_string_float` |
 | `listagg` | Partly | 6 of 7 examples. Different result: `ba`, Spark gives `ab` |
 | `median` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'median' user-defined coercion failed with: Error during plannin... |
-| `mode` | Partly | 6 of 8 examples. Different result: `0 years 10 mons`, Spark gives `INTERVAL '10' MONTH` |
+| `mode` | Partly | 6 of 8 examples. Different result: `INTERVAL '0-10' YEAR TO MONTH`, Spark gives `INTERVAL '10' MONTH` |
 | `percentile` | Partly | 2 of 4 examples. Fails: Error during planning: Execution error: Function 'percentile' user-defined coercion failed with: Error during pla... |
-| `percentile_approx` | Partly | 2 of 4 examples. Different result: `0 years 1 mons`, Spark gives `INTERVAL '1' MONTH` |
+| `percentile_approx` | Partly | 2 of 4 examples. Different result: `INTERVAL '0-1' YEAR TO MONTH`, Spark gives `INTERVAL '1' MONTH` |
 | `percentile_cont` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'percentile\_cont' user-defined coercion failed with: Error durin... |
 | `percentile_disc` | Partly | 1 of 2 examples. Fails: Error during planning: Execution error: Function 'percentile\_disc' user-defined coercion failed with: Error durin... |
 | `string_agg` | Partly | 6 of 7 examples. Different result: `ba`, Spark gives `ab` |
@@ -142,7 +142,7 @@ Same as Spark: `bigint`, `binary`, `boolean`, `cast`, `date`, `decimal`, `double
 
 ## Date and time
 
-Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
+Same as Spark: `add_months`, `convert_timezone`, `curdate`, `current_date`, `current_timezone`, `date_add`, `date_diff`, `date_format`, `date_from_unix_date`, `date_sub`, `dateadd`, `datediff`, `day`, `dayname`, `dayofmonth`, `dayofweek`, `dayofyear`, `from_unixtime`, `last_day`, `localtimestamp`, `make_date`, `make_dt_interval`, `make_ym_interval`, `month`, `monthname`, `months_between`, `next_day`, `now`, `quarter`, `timestamp_micros`, `timestamp_millis`, `timestamp_seconds`, `to_date`, `to_timestamp`, `to_timestamp_ltz`, `to_timestamp_ntz`, `to_unix_timestamp`, `trunc`, `try_to_date`, `try_to_timestamp`, `unix_date`, `unix_micros`, `unix_millis`, `unix_seconds`, `unix_timestamp`, `weekday`, `weekofyear`, `year`
 
 Missing: `time_diff`, `try_make_interval`, `try_to_time`
 
@@ -161,7 +161,6 @@ Missing: `time_diff`, `try_make_interval`, `try_to_time`
 | `make_timestamp` | Partly | 2 of 5 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
 | `make_timestamp_ltz` | Partly | 4 of 6 examples. Fails: Error during planning: Execution error: Function 'spark\_make\_timestamp' user-defined coercion failed with: Error ... |
 | `make_timestamp_ntz` | Partly | 3 of 4 examples. Fails: Error during planning: Execution error: Function 'make\_timestamp\_ntz' user-defined coercion failed with: Error du... |
-| `make_ym_interval` | Different result | `1 years 2 mons`, Spark gives `INTERVAL '1-2' YEAR TO MONTH` |
 | `minute` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'minute' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
 | `second` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'second' requires Timestamp, but received Time(µs) (DataType: Time64(µs)).. |
 | `session_window` | Fails | Cannot resolve column `session_window.start`. Available columns: tab.a, tab.b |
@@ -212,26 +211,23 @@ Same as Spark: `map`, `map_concat`, `map_contains_key`, `map_entries`, `map_from
 
 ## Math
 
-Same as Spark: `*`, `+`, `-`, `/`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `bround`, `cbrt`, `conv`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `e`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `try_mod`, `unhex`, `width_bucket`
+Same as Spark: `*`, `+`, `-`, `/`, `abs`, `acos`, `acosh`, `asin`, `asinh`, `atan`, `atan2`, `atanh`, `bin`, `bround`, `cbrt`, `conv`, `cos`, `cosh`, `cot`, `csc`, `degrees`, `e`, `exp`, `expm1`, `factorial`, `greatest`, `hex`, `hypot`, `least`, `ln`, `log`, `log10`, `log1p`, `log2`, `negative`, `pi`, `pmod`, `positive`, `pow`, `power`, `radians`, `rand`, `randn`, `random`, `rint`, `sec`, `sign`, `signum`, `sin`, `sinh`, `sqrt`, `tan`, `tanh`, `try_mod`, `unhex`, `width_bucket`
 
 Missing: `uniform`
 
 | Function | Status | Details |
 |---|---|---|
 | `%` | Partly | 1 of 2 examples. Different type: `decimal(11,1)`, Spark gives `decimal(2,1)` |
-| `abs` | Partly | 1 of 2 examples. Fails: Error during planning: Function 'abs' expects Numeric but received Interval(YearMonth). |
 | `ceil` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'ceil' expects 1 arguments but received 2. |
 | `ceiling` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'ceil' expects 1 arguments but received 2. |
 | `div` | Partly | 1 of 2 examples. Fails: Error during planning: Cannot get result type for temporal operation Interval(MonthDayNano) / Interval(MonthDayNa... |
 | `floor` | Partly | 2 of 4 examples. Fails: Error during planning: Function 'floor' expects 1 arguments but received 2. |
 | `mod` | Partly | 1 of 2 examples. Different type: `decimal(11,1)`, Spark gives `decimal(2,1)` |
 | `round` | Different type | `decimal(2,1)`, Spark gives `decimal(2,0)` |
-| `sign` | Partly | 1 of 2 examples. Fails: Error during planning: Failed to coerce arguments to satisfy a call to 'signum' function: coercion from Interval(... |
-| `signum` | Partly | 1 of 2 examples. Fails: Error during planning: Failed to coerce arguments to satisfy a call to 'signum' function: coercion from Interval(... |
-| `try_add` | Partly | 5 of 6 examples. Different result: `3 years 0 mons`, Spark gives `INTERVAL '3' YEAR` |
+| `try_add` | Partly | 5 of 6 examples. Different result: `INTERVAL '3-0' YEAR TO MONTH`, Spark gives `INTERVAL '3' YEAR` |
 | `try_divide` | Partly | 3 of 5 examples. Fails: Error during planning: Cannot get result type for temporal operation Interval(YearMonth) / Int32: Invalid argumen... |
 | `try_multiply` | Partly | 2 of 3 examples. Fails: Error during planning: Cannot get result type for temporal operation Interval(YearMonth) \* Int32: Invalid argumen... |
-| `try_subtract` | Partly | 5 of 6 examples. Different result: `1 years 0 mons`, Spark gives `INTERVAL '1' YEAR` |
+| `try_subtract` | Partly | 5 of 6 examples. Different result: `INTERVAL '1-0' YEAR TO MONTH`, Spark gives `INTERVAL '1' YEAR` |
 
 ## Other
 

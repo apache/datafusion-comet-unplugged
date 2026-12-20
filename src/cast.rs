@@ -18,8 +18,9 @@ use datafusion::arrow::array::{
 };
 use datafusion::arrow::compute::{cast as arrow_cast, cast_with_options, CastOptions};
 use datafusion::arrow::datatypes::{
-    ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, Field, FieldRef, Float32Type,
-    Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, TimeUnit, TimestampMicrosecondType,
+    ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, DurationMicrosecondType, Field,
+    FieldRef, Float32Type, Float64Type, Int16Type, Int32Type, Int64Type, Int8Type, IntervalUnit,
+    IntervalYearMonthType, TimeUnit, TimestampMicrosecondType,
 };
 use datafusion::common::config::ConfigOptions;
 use datafusion::common::tree_node::{Transformed, TreeNode};
@@ -143,6 +144,7 @@ fn is_ours(from: &DataType, to: &DataType) -> bool {
         (Decimal128(..), t) => {
             is_integer(t) || matches!(t, Boolean | Date32 | Binary) || is_micros(t) || t.is_string()
         }
+        (Duration(TimeUnit::Microsecond) | Interval(IntervalUnit::YearMonth), t) => t.is_string(),
         (Boolean, t) => matches!(t, Decimal128(..) | Date32 | Binary) || is_micros(t),
         (Date32, t) => is_number(t) || matches!(t, Boolean | Binary) || t.is_string(),
         (Timestamp(TimeUnit::Microsecond, Some(_)), Timestamp(TimeUnit::Microsecond, None)) => true,
@@ -535,6 +537,21 @@ impl Caster<'_> {
                         _ => micros,
                     };
                     write_timestamp(local, out)
+                })
+            }
+            Duration(TimeUnit::Microsecond) => {
+                let values = from.as_primitive::<DurationMicrosecondType>();
+                Box::new(move |row, out| write_day_time_interval(values.value(row), out))
+            }
+            Interval(IntervalUnit::YearMonth) => {
+                let values = from.as_primitive::<IntervalYearMonthType>();
+                Box::new(move |row, out| {
+                    let months = values.value(row);
+                    let sign = if months < 0 { "-" } else { "" };
+                    let months = months.unsigned_abs();
+                    let (years, months) = (months / 12, months % 12);
+                    write!(out, "INTERVAL '{sign}{years}-{months}' YEAR TO MONTH")?;
+                    Ok(())
                 })
             }
             Binary => {
@@ -1135,6 +1152,26 @@ fn write_date(days: i64, out: &mut String) -> Result<()> {
         _ => "-",
     };
     write!(out, "{sign}{:04}-{month:02}-{day:02}", year.abs())?;
+    Ok(())
+}
+
+/// The fields that the type of an interval literal has are not known here, so that `INTERVAL 1 DAY`
+/// is written with its hours too.
+fn write_day_time_interval(micros: i64, out: &mut String) -> Result<()> {
+    let sign = if micros < 0 { "-" } else { "" };
+    let micros = micros.unsigned_abs();
+    let (seconds, fraction) = (micros / 1_000_000, micros % 1_000_000);
+    let (days, hours) = (seconds / 86_400, seconds / 3600 % 24);
+    let (minutes, seconds) = (seconds / 60 % 60, seconds % 60);
+    write!(
+        out,
+        "INTERVAL '{sign}{days} {hours:02}:{minutes:02}:{seconds:02}"
+    )?;
+    if fraction > 0 {
+        let fraction = format!("{fraction:06}");
+        write!(out, ".{}", fraction.trim_end_matches('0'))?;
+    }
+    out.push_str("' DAY TO SECOND");
     Ok(())
 }
 

@@ -288,6 +288,39 @@ impl Parser {
         Ok(fields)
     }
 
+    /// What follows `INTERVAL`: nothing, a unit, or two with `TO`.
+    fn interval(&mut self) -> Result<Kind> {
+        let mut unit = |units: &[&str]| units.iter().position(|u| self.keyword(u));
+        if let Some(start) = unit(&["YEAR", "MONTH"]) {
+            let end = match self.keyword("TO") {
+                true if self.keyword("MONTH") => 1,
+                true => return parse_err("expected MONTH after TO"),
+                false => start,
+            };
+            return Ok(Kind::YearMonthInterval(dt::YearMonthInterval {
+                start_field: Some(start as i32),
+                end_field: Some(end as i32),
+                type_variation_reference: 0,
+            }));
+        }
+        const UNITS: [&str; 4] = ["DAY", "HOUR", "MINUTE", "SECOND"];
+        let Some(start) = UNITS.iter().position(|u| self.keyword(u)) else {
+            return Ok(Kind::CalendarInterval(dt::CalendarInterval::default()));
+        };
+        let end = match self.keyword("TO") {
+            true => match UNITS.iter().position(|u| self.keyword(u)) {
+                Some(end) => end,
+                None => return parse_err("expected a unit after TO"),
+            },
+            false => start,
+        };
+        Ok(Kind::DayTimeInterval(dt::DayTimeInterval {
+            start_field: Some(start as i32),
+            end_field: Some(end as i32),
+            type_variation_reference: 0,
+        }))
+    }
+
     fn data_type(&mut self) -> Result<SparkType> {
         let name = match self.next() {
             Some(Token::Word(w)) => w.to_ascii_lowercase(),
@@ -342,6 +375,7 @@ impl Parser {
                     type_variation_reference: 0,
                 })
             }
+            "interval" => self.interval()?,
             "array" => {
                 self.expect('<')?;
                 let element = self.data_type()?;
