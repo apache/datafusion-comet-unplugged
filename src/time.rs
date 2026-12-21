@@ -14,13 +14,13 @@ use chrono::{Datelike, Days, Months, NaiveDate, NaiveDateTime, NaiveTime, TimeDe
 use datafusion::arrow::array::{
     Array, ArrayBuilder, ArrayRef, AsArray, Date32Array, Decimal128Array, Float64Builder,
     Int64Array, Int64Builder, IntervalYearMonthArray, ListBuilder, PrimitiveBuilder,
-    Time64MicrosecondArray, TimestampMicrosecondArray, TimestampMicrosecondBuilder,
+    TimestampMicrosecondArray, TimestampMicrosecondBuilder,
 };
 use datafusion::arrow::compute::cast;
 use datafusion::arrow::datatypes::{
     ArrowPrimitiveType, DataType, Date32Type, Decimal128Type, Field, Float64Type, Int16Type,
-    Int32Type, Int64Type, Int8Type, IntervalMonthDayNanoType, IntervalUnit, Time64MicrosecondType,
-    TimeUnit, TimestampMicrosecondType,
+    Int32Type, Int64Type, Int8Type, IntervalMonthDayNanoType, IntervalUnit, TimeUnit,
+    TimestampMicrosecondType,
 };
 use datafusion::arrow::temporal_conversions::date32_to_datetime;
 use datafusion::common::{exec_err, not_impl_err, plan_err, DataFusionError, Result};
@@ -105,9 +105,6 @@ functions! {
     // again, and takes the cast for Spark's, which is in seconds.
     date_trunc = function("date_trunc", &[Text, Any], 0, |args| Ok(args[1].clone()), truncate);
     trunc = function("trunc", &[Any, Text], 0, |_| Ok(DataType::Date32), truncate_dates);
-    time_trunc = function("time_trunc", &[Text, Any], 0, |args| Ok(args[1].clone()), |call| {
-        truncate_times(call)
-    });
     unix_date = function("unix_date", &[Any], 0, days_type, |call| {
         Ok(cast(&call.args[0], &DataType::Int32)?)
     });
@@ -1237,32 +1234,8 @@ fn truncate(call: &Call) -> Result<ArrayRef> {
     Ok(Arc::new(starts.with_timezone_opt(times.timezone())))
 }
 
-/// `time_trunc(unit, time)`
-fn truncate_times(call: &Call) -> Result<ArrayRef> {
-    let units = call.args[0].as_string::<i32>();
-    let Some(times) = call.args[1].as_primitive_opt::<Time64MicrosecondType>() else {
-        return not_impl_err!("time_trunc of {}", call.args[1].data_type());
-    };
-    let starts = (0..call.rows).map(|row| {
-        if call.any_null(row) {
-            return Ok(None);
-        }
-        let unit = units.value(row);
-        match size_of(&unit.to_ascii_uppercase()) {
-            Some(size) => Ok(Some(times.value(row) / size * size)),
-            None => exec_err!(
-                "[INVALID_PARAMETER_VALUE.TIME_UNIT] The value of parameter(s) `unit` in \
-                 `time_trunc` is invalid: expects one of the units 'HOUR', 'MINUTE', 'SECOND', \
-                 'MILLISECOND', 'MICROSECOND', but got '{unit}'. SQLSTATE: 22023"
-            ),
-        }
-    });
-    let starts = starts.collect::<Result<Time64MicrosecondArray>>()?;
-    Ok(Arc::new(starts))
-}
-
 /// The microseconds in a unit that all days have the same number of.
-fn size_of(unit: &str) -> Option<i64> {
+pub(crate) fn size_of(unit: &str) -> Option<i64> {
     Some(match unit {
         "MICROSECOND" => 1,
         "MILLISECOND" => 1_000,

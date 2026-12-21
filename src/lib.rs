@@ -15,6 +15,7 @@
 //! [Apache DataFusion Ballista]: https://datafusion.apache.org/ballista/
 //! [datafusion-spark]: https://github.com/apache/datafusion-spark
 
+pub mod aes;
 pub mod aggregates;
 pub mod cast;
 pub mod collections;
@@ -30,15 +31,19 @@ pub mod json;
 pub mod lambda;
 pub mod lazy;
 pub mod logging;
+pub mod number_format;
 pub mod optimizer;
 mod options;
 pub mod pivot;
 pub mod planner;
+pub mod random;
 pub mod regex;
+pub mod row_ids;
 pub mod sort_keys;
 pub mod sql;
 pub mod strings;
 pub mod time;
+pub mod time_of_day;
 pub mod totals;
 pub mod try_arithmetic;
 pub mod udf;
@@ -103,6 +108,7 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
     builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
     builder = builder.with_analyzer_rule(Arc::new(lazy::LazyEvaluation));
     builder = builder.with_analyzer_rule(Arc::new(sort_keys::SortKeys));
+    builder = builder.with_analyzer_rule(Arc::new(row_ids::RowIds));
     let mut state = builder.build();
     let extra = functions::spark_extra_functions();
     for f in extra
@@ -119,6 +125,10 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .chain(interval::interval_functions())
         .chain(csv::csv_functions())
         .chain(json::json_functions())
+        .chain(row_ids::functions())
+        .chain(number_format::number_format_functions())
+        .chain(aes::aes_functions())
+        .chain(time_of_day::time_functions())
     {
         state.register_udf(f)?;
     }

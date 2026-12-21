@@ -238,6 +238,29 @@ async fn executors_use_the_functions_of_this_project() {
     );
 }
 
+/// `monotonically_increasing_id()` is a window function by the time the plan reaches the scheduler.
+#[tokio::test]
+async fn executors_number_rows() {
+    let ctx = comet_unplugged::standalone().await.unwrap();
+    let sql = "SELECT c, monotonically_increasing_id() AS id FROM VALUES (5), (6), (7) t(c) \
+               WHERE monotonically_increasing_id() > 0 ORDER BY c";
+    let plan = plan_sql(&ctx.state(), sql).await.unwrap();
+    let batches = ctx.execute_logical_plan(plan).await.unwrap();
+    let batches = batches.collect().await.unwrap();
+    assert_eq!(
+        pretty_format_batches(&batches).unwrap().to_string(),
+        [
+            "+---+----+",
+            "| c | id |",
+            "+---+----+",
+            "| 6 | 0  |",
+            "| 7 | 1  |",
+            "+---+----+"
+        ]
+        .join("\n")
+    );
+}
+
 #[tokio::test]
 async fn executors_format_times_in_the_session_time_zone() {
     let dir = tempfile::tempdir().unwrap();
