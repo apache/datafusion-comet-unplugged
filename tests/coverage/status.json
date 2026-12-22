@@ -2648,7 +2648,7 @@
   "sql/Statements/Session variables": "fails",
   "sql/Statements/`CACHE TABLE`": "fails",
   "sql/Statements/`CREATE DATABASE`, `USE`": "fails",
-  "sql/Statements/`CREATE FUNCTION` with a SQL body": "fails",
+  "sql/Statements/`CREATE FUNCTION` with a SQL body": "same",
   "sql/Statements/`CREATE TABLE ... AS SELECT`": "same",
   "sql/Statements/`CREATE TABLE ... USING`": "same",
   "sql/Statements/`CREATE TEMPORARY VIEW`": "same",

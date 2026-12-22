@@ -23,6 +23,8 @@ publish = false
 [dependencies]
 # aes_encrypt and aes_decrypt
 aes = "0.8"
+# SqlFunctionFactory, of create_function
+async-trait = "0.1"
 aes-gcm = "0.10"
 cbc = { version = "0.1", features = ["alloc"] }
 ecb = { version = "0.1", features = ["alloc"] }

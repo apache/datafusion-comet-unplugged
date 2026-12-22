@@ -470,3 +470,50 @@ async fn functions_use_the_session_time_zone_for_columns_of_files() {
         assert_eq!(rows, "8");
     }
 }
+
+/// SQL functions are replaced by their bodies on the client, so the scheduler and the executors
+/// never see them.
+#[tokio::test]
+async fn sql_functions_run_on_ballista() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("t.parquet");
+    let ctx = comet_unplugged::standalone().await.unwrap();
+    ctx.sql(&format!(
+        "COPY (SELECT * FROM (VALUES ('a', 1.0), ('a', 3.0), ('b', 10.0)) AS t(g, x)) \
+         TO '{}' STORED AS PARQUET",
+        path.display()
+    ))
+    .await
+    .unwrap()
+    .collect()
+    .await
+    .unwrap();
+    ctx.register_parquet("t", path.to_str().unwrap(), Default::default())
+        .await
+        .unwrap();
+    let run = async |sql: &str| {
+        let plan = plan_sql(&ctx.state(), sql).await.unwrap();
+        let batches = ctx
+            .execute_logical_plan(plan)
+            .await
+            .unwrap()
+            .collect()
+            .await
+            .unwrap();
+        pretty_format_batches(&batches).unwrap().to_string()
+    };
+    run("CREATE FUNCTION plus_one(x DOUBLE) RETURN x + 1").await;
+    run("CREATE FUNCTION my_avg(x DOUBLE) RETURN sum(x) / count(x)").await;
+    assert_eq!(
+        run("SELECT g, my_avg(plus_one(x)) AS a FROM t GROUP BY g ORDER BY g").await,
+        [
+            "+---+------+",
+            "| g | a    |",
+            "+---+------+",
+            "| a | 3.0  |",
+            "| b | 11.0 |",
+            "+---+------+",
+        ]
+        .join("\n")
+    );
+}

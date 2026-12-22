@@ -21,11 +21,16 @@ use datafusion_spark_sql::ast::Statement as SparkStatement;
 use datafusion_spark_sql::lexer::tokenize;
 use datafusion_spark_sql::session::SparkSql;
 
+use crate::create_function::SqlFunctions;
 use crate::expand::Expander;
 
-/// The parser and planner, with the functions of [`crate::expand`].
+/// The parser and planner, with the functions of [`crate::expand`] and the statements of
+/// [`crate::create_function`].
 fn spark_sql() -> SparkSql {
-    SparkSql::new().with_planner_extension(Arc::new(Expander))
+    SparkSql::new()
+        .with_parser_extension(Arc::new(SqlFunctions))
+        .with_planner_extension(Arc::new(Expander))
+        .with_planner_extension(Arc::new(SqlFunctions))
 }
 
 /// Plans the one statement in `sql`, in the dialect of the session's settings.
