@@ -25,6 +25,17 @@ planner, which can plan some of the same syntax with another meaning.
   the settings that the session changed.
 - `comet-sql` takes DataFusion's and Ballista's settings (`SET datafusion.execution.enable_ansi_mode = false`),
   the `spark.*` options of datafusion-spark, `spark.sql.ansi.enabled` and `spark.sql.session.timeZone`.
+- `CREATE FUNCTION ... RETURN expr` makes a SQL function, scalar or aggregate, that lasts as long as the
+  session, with or without `TEMPORARY`. A call is replaced by the body when the query is planned, so it also
+  runs on Ballista. A function cannot take the name of a built-in function, and `DROP FUNCTION` drops only SQL
+  functions. Not supported:
+  - a body that is a query (`RETURNS TABLE`, `RETURN SELECT ...`) or that has a subquery;
+  - a window function in the body, and a SQL aggregate function used as a window function, with `OVER`;
+  - `DISTINCT` in a call to a SQL aggregate function;
+  - a function name with a schema.
+
+  `CREATE OR REPLACE FUNCTION` that makes an aggregate function with the name of a scalar one leaves the
+  scalar one, which calls still get. `DROP FUNCTION` it first.
 - A pivot differs from Spark's in two cases. A `NaN` in the list of values gets the rows that have one, where
   Spark gives `NULL`. Binary values are compared by what they contain, as Spark does only from 4.2 on.
 
@@ -33,108 +44,108 @@ planner, which can plan some of the same syntax with another meaning.
 ## Queries
 
 | Feature | Status | Details |
-|---|---|---|
-| `WHERE`, `ORDER BY`, `LIMIT`, `OFFSET` | Same as Spark |  |
-| `GROUP BY`, `HAVING` | Same as Spark |  |
-| `GROUP BY ALL` | Same as Spark |  |
-| `GROUP BY` an output position | Same as Spark |  |
-| `ROLLUP` | Same as Spark |  |
-| `CUBE` | Same as Spark |  |
-| `GROUPING SETS` | Same as Spark |  |
-| Aggregate `FILTER (WHERE ...)` | Same as Spark |  |
-| `SELECT DISTINCT` | Same as Spark |  |
-| `SELECT * EXCEPT` | Same as Spark |  |
-| `SELECT struct.*` | Same as Spark |  |
+| --- | --- | --- |
+| `WHERE`, `ORDER BY`, `LIMIT`, `OFFSET` | Same as Spark | |
+| `GROUP BY`, `HAVING` | Same as Spark | |
+| `GROUP BY ALL` | Same as Spark | |
+| `GROUP BY` an output position | Same as Spark | |
+| `ROLLUP` | Same as Spark | |
+| `CUBE` | Same as Spark | |
+| `GROUPING SETS` | Same as Spark | |
+| Aggregate `FILTER (WHERE ...)` | Same as Spark | |
+| `SELECT DISTINCT` | Same as Spark | |
+| `SELECT * EXCEPT` | Same as Spark | |
+| `SELECT struct.*` | Same as Spark | |
 | Alias used later in the same `SELECT` | Fails | Cannot resolve column `a`. Available columns: emp.id, emp.name, emp.dept, emp.salary |
-| Common table expressions | Same as Spark |  |
-| Recursive common table expressions | Same as Spark |  |
-| `VALUES` as a table | Same as Spark |  |
-| `VALUES` without parentheses | Same as Spark |  |
-| `UNION`, `INTERSECT`, `EXCEPT` | Same as Spark |  |
-| `MINUS` | Same as Spark |  |
-| `PIVOT` | Same as Spark |  |
-| `UNPIVOT` | Same as Spark |  |
-| `PIVOT` and `UNPIVOT` of several columns | Same as Spark |  |
+| Common table expressions | Same as Spark | |
+| Recursive common table expressions | Same as Spark | |
+| `VALUES` as a table | Same as Spark | |
+| `VALUES` without parentheses | Same as Spark | |
+| `UNION`, `INTERSECT`, `EXCEPT` | Same as Spark | |
+| `MINUS` | Same as Spark | |
+| `PIVOT` | Same as Spark | |
+| `UNPIVOT` | Same as Spark | |
+| `PIVOT` and `UNPIVOT` of several columns | Same as Spark | |
 | `TABLESAMPLE` | Fails | TABLESAMPLE is not supported |
 | `SORT BY`, `DISTRIBUTE BY` | Fails | Physical plan does not support DistributeBy partitioning |
-| Pipe syntax `\|>` | Same as Spark |  |
-| Hints | Same as Spark |  |
+| Pipe syntax `\|>` | Same as Spark | |
+| Hints | Same as Spark | |
 
 ## Joins and subqueries
 
 | Feature | Status | Details |
-|---|---|---|
-| `INNER`, `LEFT`, `RIGHT`, `FULL` joins | Same as Spark |  |
-| `LEFT SEMI`, `LEFT ANTI` | Same as Spark |  |
-| `JOIN ... USING`, `NATURAL JOIN` | Same as Spark |  |
-| `CROSS JOIN` | Same as Spark |  |
+| --- | --- | --- |
+| `INNER`, `LEFT`, `RIGHT`, `FULL` joins | Same as Spark | |
+| `LEFT SEMI`, `LEFT ANTI` | Same as Spark | |
+| `JOIN ... USING`, `NATURAL JOIN` | Same as Spark | |
+| `CROSS JOIN` | Same as Spark | |
 | `LATERAL` subquery | Fails | LATERAL subqueries are not supported |
-| Scalar subquery | Same as Spark |  |
-| Correlated scalar subquery | Same as Spark |  |
-| `EXISTS`, `IN` | Same as Spark |  |
-| `NOT IN` with a null | Same as Spark |  |
+| Scalar subquery | Same as Spark | |
+| Correlated scalar subquery | Same as Spark | |
+| `EXISTS`, `IN` | Same as Spark | |
+| `NOT IN` with a null | Same as Spark | |
 
 ## Window functions
 
 | Feature | Status | Details |
-|---|---|---|
-| `PARTITION BY`, `ORDER BY` | Same as Spark |  |
-| `ROWS` frame | Same as Spark |  |
-| `RANGE` frame | Same as Spark |  |
-| `avg` over a sliding frame | Same as Spark |  |
-| Named `WINDOW` | Same as Spark |  |
-| `IGNORE NULLS` | Same as Spark |  |
+| --- | --- | --- |
+| `PARTITION BY`, `ORDER BY` | Same as Spark | |
+| `ROWS` frame | Same as Spark | |
+| `RANGE` frame | Same as Spark | |
+| `avg` over a sliding frame | Same as Spark | |
+| Named `WINDOW` | Same as Spark | |
+| `IGNORE NULLS` | Same as Spark | |
 
 ## Generators
 
 | Feature | Status | Details |
-|---|---|---|
-| Generator in `FROM` | Same as Spark |  |
-| Generator in the `SELECT` list | Same as Spark |  |
-| `LATERAL VIEW` | Same as Spark |  |
-| `LATERAL` join with a generator | Same as Spark |  |
+| --- | --- | --- |
+| Generator in `FROM` | Same as Spark | |
+| Generator in the `SELECT` list | Same as Spark | |
+| `LATERAL VIEW` | Same as Spark | |
+| `LATERAL` join with a generator | Same as Spark | |
 
 ## Expressions
 
 | Feature | Status | Details |
-|---|---|---|
-| Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD` | Same as Spark |  |
-| Binary literals `X'1F'` | Same as Spark |  |
-| Double-quoted strings | Same as Spark |  |
-| Backslash escapes in strings | Same as Spark |  |
-| Raw strings `r'\d'` | Same as Spark |  |
-| `INTERVAL` arithmetic | Same as Spark |  |
-| `DIV` | Same as Spark |  |
-| `!`, `<=>` | Same as Spark |  |
-| Bitwise `&`, `\|`, `^`, `~` | Same as Spark |  |
-| `CASE` | Same as Spark |  |
-| `LIKE`, `ILIKE`, `RLIKE` | Same as Spark |  |
-| `LIKE ANY` | Same as Spark |  |
-| `::` casts | Same as Spark |  |
-| Casts as functions `int(x)` | Same as Spark |  |
-| Lambdas | Same as Spark |  |
-| Array index and map key `a[0]`, `m['k']` | Same as Spark |  |
-| Struct field `s.a` | Same as Spark |  |
-| `EXTRACT` | Same as Spark |  |
+| --- | --- | --- |
+| Literal suffixes `1L`, `1Y`, `3.0D`, `1.5BD` | Same as Spark | |
+| Binary literals `X'1F'` | Same as Spark | |
+| Double-quoted strings | Same as Spark | |
+| Backslash escapes in strings | Same as Spark | |
+| Raw strings `r'\d'` | Same as Spark | |
+| `INTERVAL` arithmetic | Same as Spark | |
+| `DIV` | Same as Spark | |
+| `!`, `<=>` | Same as Spark | |
+| Bitwise `&`, `\|`, `^`, `~` | Same as Spark | |
+| `CASE` | Same as Spark | |
+| `LIKE`, `ILIKE`, `RLIKE` | Same as Spark | |
+| `LIKE ANY` | Same as Spark | |
+| `::` casts | Same as Spark | |
+| Casts as functions `int(x)` | Same as Spark | |
+| Lambdas | Same as Spark | |
+| Array index and map key `a[0]`, `m['k']` | Same as Spark | |
+| Struct field `s.a` | Same as Spark | |
+| `EXTRACT` | Same as Spark | |
 | Named arguments `f(x => 1)` | Fails | mask does not support named arguments |
 | Parameters | Fails | Placeholder '$a' was not provided a value for execution. |
 
 ## Statements
 
 | Feature | Status | Details |
-|---|---|---|
-| `CREATE TEMPORARY VIEW` | Same as Spark |  |
-| `CREATE TABLE ... USING` | Same as Spark |  |
-| `CREATE TABLE ... AS SELECT` | Same as Spark |  |
-| `INSERT INTO` | Same as Spark |  |
-| `INSERT OVERWRITE` | Same as Spark |  |
-| `DROP TABLE` | Same as Spark |  |
+| --- | --- | --- |
+| `CREATE TEMPORARY VIEW` | Same as Spark | |
+| `CREATE TABLE ... USING` | Same as Spark | |
+| `CREATE TABLE ... AS SELECT` | Same as Spark | |
+| `INSERT INTO` | Same as Spark | |
+| `INSERT OVERWRITE` | Same as Spark | |
+| `DROP TABLE` | Same as Spark | |
 | `CREATE DATABASE`, `USE` | Fails | Statement is not supported: USE db\_one |
 | `SHOW TABLES` | Fails | Statement is not supported: SHOW TABLES LIKE 'emp' |
 | `DESCRIBE TABLE` | Different result | `[[id, Int32, YES], [name, Utf8, YES], [dept, Utf8, YES], ...`, Spark gives `[[id, int, NULL], [name, string, NULL], [dept, string, NU...` |
-| `SET spark.sql.*` | Same as Spark |  |
+| `SET spark.sql.*` | Same as Spark | |
 | `CACHE TABLE` | Fails | Statement is not supported: CACHE TABLE emp |
-| `CREATE FUNCTION` with a SQL body | Fails | External error: CREATE FUNCTION is not supported yet at line 1, column 18 |
+| `CREATE FUNCTION` with a SQL body | Partial Support | see #35 |
 | Session variables | Fails | External error: Expected a statement, found 'DECLARE' at line 1, column 1 |
 | Query a file by path | Fails | Table or view not found: parquet.&lt;dir>/t |
 

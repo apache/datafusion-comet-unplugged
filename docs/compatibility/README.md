@@ -17,7 +17,7 @@ Measured with datafusion-spark 56.1.0, DataFusion 56.0.0 and Ballista 56.0.0, ag
 | | Same as Spark | Partly | Different type | Different result | Fails | Missing | Total |
 |---|---|---|---|---|---|---|---|
 | [Functions](functions.md) | 384 | 50 | 4 |  | 28 | 49 | 515 |
-| [SQL syntax](sql.md) | 65 |  |  | 1 | 12 |  | 78 |
+| [SQL syntax](sql.md) | 66 |  |  | 1 | 11 |  | 78 |
 | [Types and casts](types.md) | 38 |  |  |  | 1 | 1 | 40 |
 | [Spark Connect](spark-connect.md) | 41 |  | 1 | 1 | 17 |  | 60 |
 

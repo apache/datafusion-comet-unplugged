@@ -20,6 +20,7 @@ pub mod aggregates;
 pub mod cast;
 pub mod collections;
 pub mod connect;
+pub mod create_function;
 pub mod csv;
 pub mod datetime;
 pub mod expand;
@@ -56,6 +57,7 @@ use ballista::prelude::SessionContextExt;
 use ballista_core::config::{ExecutionMode, BALLISTA_EXECUTION_MODE};
 use ballista_core::object_store::{session_config_with_s3_support, session_state_with_s3_support};
 use ballista_core::registry::BallistaFunctionRegistry;
+use create_function::{ExpandSqlUdafRule, SqlFunctionFactory};
 use datafusion::common::config::Dialect;
 use datafusion::common::parquet_config::DFTimeUnit;
 use datafusion::error::Result;
@@ -103,7 +105,12 @@ pub fn spark_session_state(config: SessionConfig) -> Result<SessionState> {
         .expr_planners()
         .get_or_insert_with(Vec::new)
         .insert(0, Arc::new(planner::SparkOperatorPlanner));
-    // Last, after the rule that coerces arguments.
+    // `CREATE FUNCTION ... RETURN expr`. Calls of scalar SQL functions are replaced by their body
+    // when expressions are simplified, and those of aggregate ones by `ExpandSqlUdafRule`.
+    builder = builder.with_function_factory(Some(Arc::new(SqlFunctionFactory::default())));
+    // Last, after the rule that coerces arguments. SQL aggregate functions are expanded first, so
+    // that the rules after see their bodies.
+    builder = builder.with_analyzer_rule(Arc::new(ExpandSqlUdafRule::default()));
     builder = builder.with_analyzer_rule(Arc::new(zone::SessionZone));
     builder = builder.with_analyzer_rule(Arc::new(cast::SparkCasts));
     builder = builder.with_analyzer_rule(Arc::new(lazy::LazyEvaluation));
