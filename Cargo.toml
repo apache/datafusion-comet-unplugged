@@ -26,7 +26,7 @@ aes = "0.8"
 aes-gcm = "0.10"
 cbc = { version = "0.1", features = ["alloc"] }
 ecb = { version = "0.1", features = ["alloc"] }
-getrandom = "0.3"
+getrandom = "0.4"
 base64 = "0.22"
 ballista = "56.0.0"
 # `build-binary` compiles ballista_core::object_store, which Ballista's own binaries use for S3

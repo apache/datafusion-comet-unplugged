@@ -994,7 +994,7 @@ dependencies = [
  "ecb",
  "fancy-regex",
  "futures",
- "getrandom 0.3.4",
+ "getrandom 0.4.4",
  "log",
  "prost",
  "prost-types",
