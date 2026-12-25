@@ -56,7 +56,7 @@ tonic-prost = "0.14"
 tracing-appender = "0.2"
 tracing-subscriber = { version = "0.3", features = ["env-filter"] }
 uuid = { version = "1", features = ["v4"] }
-fancy-regex = "0.21.0"
+fancy-regex = "0.22.0"
 
 # The allocator of comet-executor and comet-connect, at the version the Comet Spark plugin uses, so
 # that the memory use of the two can be compared. It does not build with MSVC.
